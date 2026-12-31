@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .checkpoint_store import CheckpointStore, StaleFence
+from .experimental_capacity_manifest import canonical_json, validate_capacity_growth_manifest
 try:
     import torch
 except ImportError:  # pragma: no cover - optional dependency
@@ -34,6 +35,7 @@ from .native_training import (
     _restore_runtime_state,
     load_native_checkpoint,
     save_native_checkpoint,
+    _validate_capacity_growth_manifest_binding,
 )
 
 
@@ -50,6 +52,7 @@ class NativeCheckpointCandidate:
     runtime_state: Mapping[str, Any] | None
     store_head: Mapping[str, Any]
     continual_learning_state: Mapping[str, Any] | None = None
+    capacity_growth_manifest: Mapping[str, Any] | None = None
 
 
 def _stable_checkpoint_state_digest(value: Any) -> str:
@@ -125,6 +128,7 @@ def save_native_checkpoint_to_store(
     optimizer: Any = None,
     training_state: Mapping[str, Any] | None = None,
     tokenizer_metadata: Mapping[str, Any] | None = None,
+    capacity_growth_manifest: Mapping[str, Any] | None = None,
     **checkpoint_state: Any,
 ) -> dict[str, Any]:
     """Serialize a native checkpoint and commit it through the fenced object store."""
@@ -136,6 +140,7 @@ def save_native_checkpoint_to_store(
             optimizer=optimizer,
             training_state=training_state,
             tokenizer_metadata=tokenizer_metadata,
+            capacity_growth_manifest=capacity_growth_manifest,
             **checkpoint_state,
         )
         try:
@@ -154,11 +159,21 @@ def save_native_checkpoint_to_store(
                 f"unable to inspect serialized native checkpoint state: {exc}"
             ) from exc
         payload = path.read_bytes()
+    normalized_capacity_manifest = (
+        validate_capacity_growth_manifest(capacity_growth_manifest)
+        if capacity_growth_manifest is not None else None
+    )
+    capacity_manifest_digest = (
+        hashlib.sha256(canonical_json(normalized_capacity_manifest)).hexdigest()
+        if normalized_capacity_manifest is not None else None
+    )
     metadata = {
         "native_checkpoint_schema": CHECKPOINT_SCHEMA,
         "model_config": model.config.to_dict(),
         "tokenizer_metadata": dict(tokenizer_metadata or {}),
         "checkpoint_state_sha256": checkpoint_state_sha256,
+        "capacity_growth_manifest": normalized_capacity_manifest,
+        "capacity_growth_manifest_sha256": capacity_manifest_digest,
     }
     prior = store.get_commit(session_id, idempotency_key)
     if prior is not None:
@@ -224,6 +239,7 @@ class NativeCheckpointStoreWriter:
         continual_learning_state: Mapping[str, Any] | None = None,
         replay_buffer_state: Mapping[str, Any] | None = None,
         data_source_state: Mapping[str, Any] | None = None,
+        capacity_growth_manifest: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         if self._closed:
             raise RuntimeError("checkpoint store writer is closed")
@@ -271,6 +287,7 @@ class NativeCheckpointStoreWriter:
             optimizer=optimizer,
             training_state=training_state,
             tokenizer_metadata=tokenizer_metadata,
+            capacity_growth_manifest=capacity_growth_manifest,
             continual_learning_state=continual_learning_state,
             replay_buffer_state=replay_buffer_state,
             data_source_state=data_source_state,
@@ -377,6 +394,24 @@ def restore_native_checkpoint_candidate(
                         },
                     )
 
+            metadata = head["manifest"].get("metadata", {})
+            outer_capacity_manifest = metadata.get("capacity_growth_manifest")
+            outer_capacity_digest = metadata.get("capacity_growth_manifest_sha256")
+            if outer_capacity_manifest is not None:
+                outer_model_config = metadata.get("model_config")
+                if not isinstance(outer_model_config, Mapping):
+                    raise ValueError("durable capacity growth manifest has no model configuration")
+                outer_capacity_manifest = _validate_capacity_growth_manifest_binding(
+                    outer_capacity_manifest, outer_model_config
+                )
+                expected_digest = hashlib.sha256(canonical_json(outer_capacity_manifest)).hexdigest()
+                if outer_capacity_digest != expected_digest:
+                    raise ValueError("durable capacity growth manifest digest mismatch")
+                load_options.setdefault(
+                    "expected_capacity_growth_manifest", outer_capacity_manifest
+                )
+            elif outer_capacity_digest is not None:
+                raise ValueError("durable capacity growth manifest digest has no manifest")
             restored = load_native_checkpoint(
                 path,
                 candidate_model,
@@ -385,6 +420,9 @@ def restore_native_checkpoint_candidate(
                 map_location=map_location,
                 **load_options,
             )
+            restored_capacity_manifest = restored.get("capacity_growth_manifest")
+            if restored_capacity_manifest != outer_capacity_manifest:
+                raise ValueError("native payload and durable capacity growth manifests differ")
             saved_data_state = restored.get("data_source_state")
             if saved_data_state is not None:
                 if candidate_data is None:
@@ -403,6 +441,7 @@ def restore_native_checkpoint_candidate(
             runtime_state=restored.get("runtime_state"),
             store_head={key: value for key, value in head.items() if key != "payload"},
             continual_learning_state=restored.get("continual_learning_state"),
+            capacity_growth_manifest=restored_capacity_manifest,
         )
     finally:
         # Candidate validation must not advance the live process RNG stream.

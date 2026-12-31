@@ -1,0 +1,101 @@
+name: ADGI expandable representation prototype
+
+on:
+  push:
+    branches:
+      - "chatgpt/expandable-token-representation-research-20261231"
+    paths:
+      - "adgi/experimental_sparse_ffn.py"
+      - "adgi/experimental_sparse_norm.py"
+      - "adgi/experimental_capacity_router.py"
+      - "adgi/experimental_capacity_budget.py"
+      - "tests/test_experimental_capacity_budget.py"
+      - "adgi/experimental_dynamic_capacity_ffn.py"
+      - "adgi/experimental_compact_dynamic_capacity_ffn.py"
+      - "tests/test_experimental_compact_dynamic_capacity_ffn.py"
+      - "adgi/experimental_capacity_checkpoint.py"
+      - "tests/test_experimental_sparse_ffn.py"
+      - "tests/test_experimental_sparse_norm.py"
+      - "tests/test_experimental_capacity_router.py"
+      - "tests/test_experimental_capacity_budget.py"
+      - "tests/test_experimental_dynamic_capacity_ffn.py"
+      - "tests/test_experimental_compact_dynamic_capacity_ffn.py"
+      - "tests/test_experimental_capacity_checkpoint.py"
+      - "tests/test_native_dynamic_capacity_checkpoint_contract.py"
+      - "tests/test_native_dynamic_capacity_store_contract.py"
+      - "tests/test_experimental_capacity_growth.py"
+      - "tests/test_experimental_capacity_manifest.py"
+      - "scripts/benchmark_expandable_sparse_ffn.py"
+      - "scripts/benchmark_compact_router_vjp.py"
+      - "scripts/benchmark_compact_router_vjp_memory.py"
+      - ".github/workflows/expandable-representation-prototype.yml"
+  pull_request:
+    paths:
+      - "adgi/experimental_capacity_manifest.py"
+      - "adgi/native_training.py"
+      - "adgi/native_checkpoint_store.py"
+      - "adgi/experimental_sparse_ffn.py"
+      - "adgi/experimental_sparse_norm.py"
+      - "adgi/experimental_capacity_router.py"
+      - "adgi/experimental_capacity_budget.py"
+      - "tests/test_experimental_capacity_budget.py"
+      - "adgi/experimental_dynamic_capacity_ffn.py"
+      - "adgi/experimental_capacity_checkpoint.py"
+      - "tests/test_experimental_sparse_ffn.py"
+      - "tests/test_experimental_sparse_norm.py"
+      - "tests/test_experimental_capacity_router.py"
+      - "tests/test_experimental_capacity_budget.py"
+      - "tests/test_experimental_dynamic_capacity_ffn.py"
+      - "tests/test_experimental_capacity_checkpoint.py"
+      - "tests/test_experimental_capacity_manifest.py"
+      - "tests/test_native_dynamic_capacity_checkpoint_contract.py"
+      - "tests/test_native_dynamic_capacity_store_contract.py"
+      - "tests/test_experimental_capacity_growth.py"
+      - "scripts/benchmark_expandable_sparse_ffn.py"
+      - "scripts/benchmark_compact_router_vjp.py"
+      - "adgi/experimental_compact_dynamic_capacity_ffn.py"
+      - "tests/test_experimental_compact_dynamic_capacity_ffn.py"
+      - ".github/workflows/expandable-representation-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sparse-ffn-correctness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile prototype and tests
+        run: python -m compileall -q adgi/experimental_sparse_ffn.py adgi/experimental_sparse_norm.py adgi/experimental_capacity_router.py adgi/experimental_capacity_budget.py adgi/experimental_dynamic_capacity_ffn.py adgi/experimental_compact_dynamic_capacity_ffn.py adgi/experimental_capacity_checkpoint.py adgi/experimental_capacity_manifest.py adgi/native_training.py adgi/native_checkpoint_store.py tests/test_experimental_capacity_manifest.py tests/test_experimental_sparse_ffn.py tests/test_experimental_sparse_norm.py tests/test_experimental_capacity_router.py tests/test_experimental_dynamic_capacity_ffn.py tests/test_experimental_capacity_checkpoint.py tests/test_native_dynamic_capacity_checkpoint_contract.py tests/test_native_dynamic_capacity_store_contract.py tests/test_experimental_capacity_growth.py scripts/benchmark_expandable_sparse_ffn.py scripts/benchmark_compact_router_vjp.py scripts/benchmark_compact_router_vjp_memory.py tests/test_experimental_compact_dynamic_capacity_ffn.py
+      - name: Run block-sparse SwiGLU correctness and gradient tests
+        run: |
+          python -m unittest discover -s tests -p 'test_experimental_sparse_*.py' -v
+          python -m unittest discover -s tests -p 'test_experimental_capacity_router.py' -v
+          python -m unittest discover -s tests -p 'test_experimental_capacity_budget.py' -v
+          python -m unittest discover -s tests -p 'test_experimental_dynamic_capacity_ffn.py' -v
+          python -m unittest discover -s tests -p 'test_experimental_compact_dynamic_capacity_ffn.py' -v
+          python -m unittest discover -s tests -p 'test_experimental_capacity_checkpoint.py' -v
+          python -m unittest discover -s tests -p 'test_experimental_capacity_manifest.py' -v
+          python -m unittest discover -s tests -p 'test_native_dynamic_capacity_checkpoint_contract.py' -v
+          python -m unittest discover -s tests -p 'test_native_dynamic_capacity_store_contract.py' -v
+          python -m unittest discover -s tests -p 'test_experimental_capacity_growth.py' -v
+      - name: Exact output-gradient and memory-profile harness smoke
+        run: PYTHONPATH=. python scripts/benchmark_compact_router_vjp_memory.py --device cpu --batch 2 --sequence 4 --width 16 --ffn-width 32 --warmup 1 --iterations 2
+      - name: Exact router VJP alternative CPU microbenchmark
+        run: PYTHONPATH=. python scripts/benchmark_compact_router_vjp.py --min-run-time 0.05
+      - name: Larger-shape exact router VJP CPU microbenchmark
+        run: PYTHONPATH=. python scripts/benchmark_compact_router_vjp.py --batch 2 --sequence 32 --width 128 --ffn-width 256 --min-run-time 0.05
+      - name: Preliminary CPU mask-diversity microbenchmark
+        run: |
+          for active_blocks in 1 2 4; do
+            PYTHONPATH=. python scripts/benchmark_expandable_sparse_ffn.py --active-blocks "$active_blocks" --min-run-time 0.05
+          done

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
 from .native_execution_profile import build_execution_profile, compare_execution_profiles
+from .experimental_capacity_manifest import canonical_json, validate_capacity_growth_manifest
 
 try:
     import torch
@@ -333,6 +334,21 @@ def _restore_data_source_state(data_stateful: Any, saved_state: Mapping[str, Any
     data_stateful.load_state_dict(saved_state)
 
 
+def _validate_capacity_growth_manifest_binding(manifest: Mapping[str, Any], model_config: Mapping[str, Any]) -> dict[str, Any]:
+    normalized = validate_capacity_growth_manifest(manifest)
+    configured_width = model_config.get("dynamic_capacity_width")
+    if type(configured_width) is not int or configured_width != normalized["current_width"]:
+        raise ValueError("capacity growth manifest width does not match model configuration")
+    configured_levels = model_config.get("dynamic_capacity_levels")
+    if (
+        not isinstance(configured_levels, (list, tuple))
+        or any(type(level) is not int for level in configured_levels)
+        or list(configured_levels) != normalized["capacity_levels"]
+    ):
+        raise ValueError("capacity growth manifest levels do not match model configuration")
+    return normalized
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -345,6 +361,7 @@ def save_native_checkpoint(
     execution_profile: Optional[Mapping[str, Any]] = None,
     runtime_state: Optional[Mapping[str, Any]] = None,
     data_source_state: Optional[Mapping[str, Any]] = None,
+    capacity_growth_manifest: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -355,6 +372,10 @@ def save_native_checkpoint(
     profile = dict(execution_profile) if execution_profile is not None else build_execution_profile(next(model.parameters()).device)
     runtime = _validated_runtime_state(runtime_state) if runtime_state is not None else _capture_runtime_state()
     data_state = _validated_data_source_state(data_source_state)
+    capacity_manifest = (
+        _validate_capacity_growth_manifest_binding(capacity_growth_manifest, model.config.to_dict())
+        if capacity_growth_manifest is not None else None
+    )
     compare_execution_profiles(profile, profile)
     _safe_metadata(profile, "execution_profile")
     _safe_metadata(state, "training_state")
@@ -398,6 +419,7 @@ def save_native_checkpoint(
         "execution_profile": profile,
         "runtime_state": runtime,
         "data_source_state": data_state,
+        "capacity_growth_manifest": capacity_manifest,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -437,6 +459,7 @@ def load_native_checkpoint(
     expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     data_source_validator: Any = None,
     require_data_source_preflight: bool = False,
+    expected_capacity_growth_manifest: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -504,6 +527,19 @@ def load_native_checkpoint(
         raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
+    saved_capacity_manifest = payload.get("capacity_growth_manifest")
+    if saved_capacity_manifest is not None:
+        saved_capacity_manifest = _validate_capacity_growth_manifest_binding(
+            saved_capacity_manifest, saved_config
+        )
+    if expected_capacity_growth_manifest is not None:
+        expected_capacity_manifest = _validate_capacity_growth_manifest_binding(
+            expected_capacity_growth_manifest, model.config.to_dict()
+        )
+        if saved_capacity_manifest is None:
+            raise ValueError("checkpoint is missing the expected capacity growth manifest")
+        if canonical_json(saved_capacity_manifest) != canonical_json(expected_capacity_manifest):
+            raise ValueError("checkpoint capacity growth manifest does not match expected manifest")
     # Older checkpoints predate the optional LCSI and MoE config fields.
     # Infer architecture only from stable state-dict namespaces; fill numeric
     # MoE defaults only after identifying the dense-vs-MoE FFN family.
@@ -811,6 +847,7 @@ def load_native_checkpoint(
     # optimizer state cannot be mapped safely; keep the caller's fresh optimizer.
     return {
         "training_state": payload.get("training_state", {}),
+        "capacity_growth_manifest": saved_capacity_manifest,
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
         "schema": payload["schema"],
         "optimizer_state_restored": optimizer_state_restored,
