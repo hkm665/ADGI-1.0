@@ -86,3 +86,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Each vocabulary size is benchmarked in an isolated CI matrix job.
