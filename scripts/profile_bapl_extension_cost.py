@@ -41,6 +41,7 @@ def profile(scenario: str) -> dict:
         tracemalloc.stop()
         assert extended is base
         assert candidate_cost > baseline_cost
+        candidate_child_cost = candidate_cost
         final_cost = baseline_cost
         phrase_count = 0
         lineage_length = len(base.lineage_fingerprints)
@@ -68,6 +69,7 @@ def profile(scenario: str) -> dict:
             documents, extended, consume_work=lambda amount=1: None
         )
         assert final_cost < baseline_cost
+        candidate_child_cost = final_cost
         phrase_count = len(extended.phrases) - len(base.phrases)
         lineage_length = len(extended.lineage_fingerprints)
     else:
@@ -85,6 +87,7 @@ def profile(scenario: str) -> dict:
         "parent_lineage_length": len(base.lineage_fingerprints),
         "result_lineage_length": lineage_length,
         "baseline_parent_total_bytes": baseline_cost,
+        "candidate_child_total_bytes": candidate_child_cost,
         "result_total_bytes": final_cost,
         "total_cost_reduction_bytes": baseline_cost - final_cost,
         "result_is_parent": extended is base,
