@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import statistics
+import math
 
 import torch
 from torch.nn import functional as F
@@ -30,9 +30,10 @@ def dense_masked(residual, ffn_input, gate, up, down, blocks, block_size):
 def make_masks(batch, sequence, n_blocks, active_blocks, n_patterns, seed):
     generator = torch.Generator(device="cpu").manual_seed(seed)
     total = batch * sequence
+    target_patterns = min(n_patterns, total, math.comb(n_blocks, active_blocks))
     patterns = []
     seen = set()
-    while len(patterns) < min(n_patterns, total):
+    while len(patterns) < target_patterns:
         chosen = torch.randperm(n_blocks, generator=generator)[:active_blocks]
         mask = torch.zeros(n_blocks, dtype=torch.bool)
         mask[chosen] = True
