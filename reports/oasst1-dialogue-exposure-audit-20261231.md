@@ -234,3 +234,14 @@ Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实�
 新增 workflow：`.github/workflows/oasst1-optimizer-exposure-audit.yml`。Push 时仅做编译与 CLI smoke check；手动 dispatch 时可提供 runner-local JSONL 路径执行完整审计并上传 JSON artifact。
 
 **当前状态与边界：** 执行器和 workflow 已提交，但本轮没有可供 GitHub runner 读取的全量 OASST1 JSONL 文件路径或受控数据 artifact，因此尚未执行 47,795 条全量数据审计。不能把 CLI smoke check 写成全量审计结果。该脚本只模拟 DataLoader/梯度累积分组，不运行模型前向、反向或 optimizer.step；Token 归属也不等于真实梯度归属。数据源需由用户/受控 runner 提供，避免把受许可限制的数据复制进仓库。
+
+### Exact-HEAD CI 复验与缺陷修复（2026-12-31）
+
+- 首次加入集中度单测后，Run `52950344017` 在测试中暴露类型假设错误：`concentration()` 接受普通 dict，却调用了 `Counter.most_common()`。同一提交的 pair-aware workflow Run `52950344014` 成功。
+- 已修复 Top 20 对话排序：改为对 `counter.items()` 按监督 Token 数降序、dialogue ID 稳定排序，不再依赖 Counter 类型。
+- 修复提交：`4eb1ff986e3321f5318a4e4e32c71fd2704613ad`。
+- Exact-commit optimizer exposure audit workflow [Run 52950634824](https://github.com/hkm665/ADGI-1.0/actions/runs/52950634824)：success；编译、CLI help、两项单测及 Native DataLoader 集成 fixture 均通过。
+- 同一 exact commit 的 pair-aware workflow [Run 52950634825](https://github.com/hkm665/ADGI-1.0/actions/runs/52950634825)：success。
+- Run 52950634824 的全量数据执行步骤为 skipped（未提供 runner-local `source_path`），因此这次 CI 只验收执行器和测试，不产生新的 OASST1 全量暴露统计。
+
+**结论：** 执行器代码与集成测试现已通过 exact-HEAD 云端 CI；47,795 对话全量审计仍未执行。需要受控 runner 上可访问且获准用于内部研究审计的 message-span JSONL 路径。生产训练资格仍为 NOT_APPROVED；本次未启动训练、未改变 sampler。
