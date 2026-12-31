@@ -13,7 +13,7 @@ import torch
 
 
 def _tensor_checksum(tensor: torch.Tensor) -> str:
-    raw = tensor.detach().contiguous().view(torch.uint8).numpy().tobytes()
+    raw = bytes(tensor.detach().contiguous().view(torch.uint8).untyped_storage())
     return hashlib.sha256(raw).hexdigest()
 
 
