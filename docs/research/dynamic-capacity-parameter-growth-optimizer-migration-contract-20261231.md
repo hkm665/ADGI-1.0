@@ -106,3 +106,14 @@ Exact-head GitHub Actions run [52950884057](https://github.com/hkm665/ADGI-1.0/a
 - CPU microbenchmark completed. Across the measured 12.5%, 25%, and 50% active-width cases, fixed-width compact dense was faster than the current Python grouped-sparse path; per-position sparse was substantially slower. This remains a small CPU microbenchmark, not GPU or end-to-end evidence.
 
 This pass establishes the isolated parameter/optimizer migration primitive's tested mechanics only. It does not yet validate a growth event through NativeCheckpointStore, growth-event manifest persistence, EWC migration, GPU kernels, full Transformer integration, held-out language-model quality, or efficiency gains. Production NativeTransformer forward and formal training remain unchanged. PR remains Draft/unmerged.
+
+
+## EWC-active growth rejection gate passed
+
+Exact-head GitHub Actions run [52951372729](https://github.com/hkm665/ADGI-1.0/actions/runs/52951372729) completed successfully on test commit `3f4a3a4b706c5e0d86f473e948fb9a87b06ba4b7`:
+- Compile check passed.
+- **47/47 focused tests passed**: 19 sparse FFN/RMSNorm + 7 router + 4 dynamic FFN + 4 pilot checkpoint/resume + 4 native registered-submodule checkpoint + 3 durable NativeCheckpointStore + 6 parameter-growth/optimizer-migration tests.
+- New test `test_growth_is_rejected_while_ewc_is_active_without_mutation` passed. The growth API now explicitly rejects `ewc_active=True` before touching module parameters, optimizer groups, or optimizer state. This is a conservative pilot policy; no Fisher/anchor migration is implemented.
+- CPU benchmark completed. For W=128, H=256, B=2, T=32, float32 CPU, fixed-width compact forward medians were about 0.0415ms at 12.5% active width, 0.0505ms at 25%, and 0.0694ms at 50%. Grouped dynamic sparse medians were about 0.1126ms, 0.1339ms, and 0.1646ms respectively with one unique mask; increasing mask diversity made grouped sparse slower still. This remains a small CPU microbenchmark, not GPU or end-to-end evidence.
+
+This validates the EWC guard and isolated parameter/optimizer migration mechanics only. It does not validate growth-event persistence through NativeCheckpointStore, EWC migration, GPU kernels, Transformer integration, language-model quality, or efficiency gains. Production forward and formal training remain unchanged.
