@@ -235,6 +235,21 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         predicted = model.predict_next_code(torch.zeros((1, 8)))
         self.assertEqual(int(predicted.item()), RAW_UNICODE_BASE + 0x10FFFF)
 
+    def test_independent_unicode_byte_baseline_disables_context_parameters(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=16, n_heads=4, n_layers=1,
+            dropout=0.0, max_sequence_length=8, conditional_unicode=False,
+        )
+        self.assertFalse(model.objective.high_context.weight.requires_grad)
+        self.assertFalse(model.objective.middle_context.weight.requires_grad)
+        hidden = torch.randn((1, 1, 16), requires_grad=True)
+        target = torch.tensor([[RAW_UNICODE_BASE + 0x1F642]], dtype=torch.long)
+        loss = model.objective(hidden, target)["loss"]
+        loss.backward()
+        self.assertIsNone(model.objective.high_context.weight.grad)
+        self.assertIsNone(model.objective.middle_context.weight.grad)
+        self.assertTrue(torch.isfinite(loss))
+
     def test_unicode_fallback_learns_conditional_byte_dependencies(self):
         torch.manual_seed(20261231)
         model = ADGINativeCodeLanguageModel(
