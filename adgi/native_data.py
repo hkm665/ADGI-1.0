@@ -642,6 +642,7 @@ if torch is not None:
                 "input_ids": torch.tensor(window["input_ids"], dtype=torch.long),
                 "labels": torch.tensor(window["labels"], dtype=torch.long),
                 "attention_mask": torch.tensor(window["attention_mask"], dtype=torch.long),
+                "data_provenance": dict(self.metadata[index]),
             }
 
 
@@ -660,7 +661,12 @@ if torch is not None:
             input_ids[index, :length] = row["input_ids"]
             labels[index, :length] = row["labels"]
             attention_mask[index, :length] = row["attention_mask"]
-        return {"input_ids": input_ids, "labels": labels, "attention_mask": attention_mask}
+        return {
+            "input_ids": input_ids,
+            "labels": labels,
+            "attention_mask": attention_mask,
+            "data_provenance": [dict(row["data_provenance"]) for row in rows],
+        }
 
 
     class TokenBalancedLanguageSampler(Sampler):
