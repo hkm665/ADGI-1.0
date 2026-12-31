@@ -1,0 +1,27 @@
+name: Pair-aware dialogue window tests
+
+on:
+  push:
+    branches:
+      - research/oasst1-pair-aware-history-20261231
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dialogue-windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile dialogue window module and tests
+        run: python -m compileall -q adgi/dialogue_windows.py tests/test_dialogue_windows.py
+      - name: Run pair-aware dialogue window tests
+        run: python -m unittest tests.test_dialogue_windows -v
