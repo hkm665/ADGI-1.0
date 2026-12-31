@@ -185,6 +185,31 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown or invalid ADGI target code"):
             model(input_codes, invalid_target)
 
+    def test_greedy_decode_uses_joint_head_and_masks_surrogate_scalars(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        objective = model.objective
+        with torch.no_grad():
+            objective.kind.weight.zero_()
+            objective.kind.bias[:] = torch.tensor([-5.0, -5.0, 5.0])
+            objective.high.weight.zero_()
+            objective.high.bias.zero_()
+            objective.middle.weight.zero_()
+            objective.middle.bias.zero_()
+            objective.middle.bias[0xD8] = 10.0
+            objective.middle.bias[0xD7] = 9.0
+            objective.low.weight.zero_()
+            objective.low.bias.zero_()
+        hidden = torch.zeros((2, 8))
+        predicted = model.predict_next_code(hidden)
+        self.assertEqual(tuple(predicted.shape), (2,))
+        scalar = predicted - RAW_UNICODE_BASE
+        self.assertTrue(bool((scalar >= 0).all()))
+        self.assertTrue(bool((scalar <= 0x10FFFF).all()))
+        self.assertFalse(bool(((scalar >= 0xD800) & (scalar <= 0xDFFF)).any()))
+
     def test_unicode_fallback_learns_conditional_byte_dependencies(self):
         torch.manual_seed(20261231)
         model = ADGINativeCodeLanguageModel(
