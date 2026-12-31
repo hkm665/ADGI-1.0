@@ -103,6 +103,59 @@ class ByteBPETokenizerTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             base.extend("not a document iterable")
 
+    def test_tokenizer_snapshots_are_read_only_at_public_boundaries(self):
+        tokenizer = ByteBPETokenizer.train(["immutable snapshot"] * 4, vocab_size=270)
+        with self.assertRaises(AttributeError):
+            tokenizer.vocab_size = tokenizer.vocab_size + 1
+        with self.assertRaises(AttributeError):
+            tokenizer.parent_fingerprint = "tampered"
+        with self.assertRaises(AttributeError):
+            tokenizer.merges = ()
+        with self.assertRaises(TypeError):
+            tokenizer.merges[0] = (4, 5)
+        with self.assertRaises(AttributeError):
+            tokenizer.extra_field = True
+
+    def test_full_generation_lineage_verifies_oldest_to_newest(self):
+        generation_0 = ByteBPETokenizer()
+        generation_1 = generation_0.extend(["generation one repeated text"] * 5, max_new_tokens=8)
+        generation_2 = generation_1.extend(["generation two adds another phrase"] * 5, max_new_tokens=8)
+        self.assertEqual(generation_1.lineage_fingerprints, (generation_0.fingerprint,))
+        self.assertEqual(
+            generation_2.lineage_fingerprints,
+            (generation_0.fingerprint, generation_1.fingerprint),
+        )
+        self.assertTrue(generation_1.verify_lineage([generation_0]))
+        self.assertTrue(generation_2.verify_lineage([generation_0, generation_1]))
+        restored = ByteBPETokenizer.from_metadata(generation_2.to_metadata())
+        self.assertEqual(restored.fingerprint, generation_2.fingerprint)
+        self.assertTrue(restored.verify_lineage([generation_0, generation_1]))
+        with self.assertRaisesRegex(ValueError, "ancestor snapshot"):
+            generation_2.verify_lineage([generation_0, generation_0])
+        with self.assertRaisesRegex(ValueError, "ancestor count"):
+            generation_2.verify_lineage([generation_1])
+
+    def test_lineage_metadata_tampering_is_detected(self):
+        base = ByteBPETokenizer()
+        child = base.extend(["lineage tampering detection"] * 5, max_new_tokens=8)
+        metadata = child.to_metadata()
+        metadata["lineage_fingerprints"][0] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            ByteBPETokenizer.from_metadata(metadata)
+
+    def test_legacy_parent_only_snapshot_remains_loadable_but_not_claimed_as_full_lineage(self):
+        base = ByteBPETokenizer()
+        original_child = base.extend(["legacy snapshot compatibility"] * 5, max_new_tokens=8)
+        legacy_child = ByteBPETokenizer(
+            original_child.merges, parent_fingerprint=base.fingerprint
+        )
+        restored = ByteBPETokenizer.from_metadata(legacy_child.to_metadata())
+        self.assertEqual(restored.fingerprint, legacy_child.fingerprint)
+        with self.assertRaisesRegex(ValueError, "legacy tokenizer snapshot"):
+            restored.verify_lineage([base])
+        next_generation = restored.extend(["next generation extension"] * 5, max_new_tokens=8)
+        self.assertTrue(next_generation.verify_lineage([restored]))
+
     def test_metadata_fingerprint_detects_merge_tampering(self):
         tokenizer = ByteBPETokenizer.train(["repeat repeat"] * 4, vocab_size=270)
         metadata = tokenizer.to_metadata()
