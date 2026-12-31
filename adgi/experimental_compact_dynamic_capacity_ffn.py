@@ -42,34 +42,89 @@ class _CompactSTSwiGLU(torch.autograd.Function if torch is not None else object)
 
     @staticmethod
     def backward(ctx, grad_output):
-        higher_order = torch.is_grad_enabled()
         residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask = ctx.saved_tensors
-        if not torch.is_grad_enabled():
-            # Re-enable autograd explicitly: the custom backward uses a
-            # differentiable dense surrogate to obtain the exact ST VJP.
-            pass
-        with torch.enable_grad():
-            r = residual.detach().requires_grad_(True)
-            x = ffn_input.detach().requires_grad_(True)
-            gw = gate_weight.detach().requires_grad_(True)
-            uw = up_weight.detach().requires_grad_(True)
-            dw = down_weight.detach().requires_grad_(True)
-            mask = st_mask.detach().requires_grad_(True)
-            # st_mask's forward values are hard binary values; its upstream
-            # graph carries the soft router surrogate gradient.
-            gate = F.linear(x * mask, gw)
-            up = F.linear(x * mask, uw)
-            hidden = F.silu(gate) * up
-            delta = F.linear(hidden, dw)
-            dense_surrogate = r + mask * delta
-            grads = torch.autograd.grad(
-                dense_surrogate,
-                (r, x, gw, uw, dw, mask),
-                grad_output,
-                allow_unused=False,
-                create_graph=higher_order,
-            )
-        return (*grads[:5], None, grads[5])
+        width = residual.shape[-1]
+        flat_input = ffn_input.reshape(-1, width)
+        flat_grad = grad_output.reshape(-1, width)
+        flat_hard = hard_mask.reshape(-1, width)
+
+        grad_input_rows = []
+        grad_mask_rows = []
+        grad_gate_weight = torch.zeros_like(gate_weight) if ctx.needs_input_grad[2] else None
+        grad_up_weight = torch.zeros_like(up_weight) if ctx.needs_input_grad[3] else None
+        grad_down_weight = torch.zeros_like(down_weight) if ctx.needs_input_grad[4] else None
+        need_router_vjp = ctx.needs_input_grad[6]
+
+        for row_index in range(flat_input.shape[0]):
+            x_row = flat_input[row_index]
+            grad_row = flat_grad[row_index]
+            active_idx = flat_hard[row_index].nonzero(as_tuple=False).flatten()
+            if active_idx.numel() == 0:
+                if ctx.needs_input_grad[1]:
+                    grad_input_rows.append(torch.zeros_like(x_row))
+                if need_router_vjp:
+                    grad_mask_rows.append(torch.zeros_like(x_row))
+                continue
+
+            x_active = x_row.index_select(0, active_idx)
+            gate_active_weight = gate_weight.index_select(1, active_idx)
+            up_active_weight = up_weight.index_select(1, active_idx)
+            down_active_weight = down_weight.index_select(0, active_idx)
+
+            gate = F.linear(x_active.unsqueeze(0), gate_active_weight).squeeze(0)
+            up = F.linear(x_active.unsqueeze(0), up_active_weight).squeeze(0)
+            silu_gate = F.silu(gate)
+            hidden = silu_gate * up
+
+            grad_delta_active = grad_row.index_select(0, active_idx)
+            grad_hidden = down_active_weight.transpose(0, 1).matmul(grad_delta_active)
+            sigmoid_gate = torch.sigmoid(gate)
+            silu_derivative = sigmoid_gate * (1.0 + gate * (1.0 - sigmoid_gate))
+            grad_gate = grad_hidden * up * silu_derivative
+            grad_up = grad_hidden * silu_gate
+
+            if grad_gate_weight is not None:
+                contribution = grad_gate.unsqueeze(1) * x_active.unsqueeze(0)
+                grad_gate_weight = grad_gate_weight.index_add(1, active_idx, contribution)
+            if grad_up_weight is not None:
+                contribution = grad_up.unsqueeze(1) * x_active.unsqueeze(0)
+                grad_up_weight = grad_up_weight.index_add(1, active_idx, contribution)
+            if grad_down_weight is not None:
+                contribution = grad_delta_active.unsqueeze(1) * hidden.unsqueeze(0)
+                grad_down_weight = grad_down_weight.index_add(0, active_idx, contribution)
+
+            if need_router_vjp:
+                # Exact ST mask VJP needs derivatives for inactive coordinates
+                # too, so these two basis transposes remain full-width.
+                delta_all = down_weight.matmul(hidden)
+                vjp_all = gate_weight.transpose(0, 1).matmul(grad_gate)
+                vjp_all = vjp_all + up_weight.transpose(0, 1).matmul(grad_up)
+                grad_mask_rows.append(grad_row * delta_all + x_row * vjp_all)
+                if ctx.needs_input_grad[1]:
+                    grad_input_rows.append(torch.zeros_like(x_row).index_copy(
+                        0, active_idx, vjp_all.index_select(0, active_idx)
+                    ))
+            elif ctx.needs_input_grad[1]:
+                vjp_active = gate_active_weight.transpose(0, 1).matmul(grad_gate)
+                vjp_active = vjp_active + up_active_weight.transpose(0, 1).matmul(grad_up)
+                grad_input_rows.append(torch.zeros_like(x_row).index_copy(0, active_idx, vjp_active))
+
+        grad_input = None
+        if ctx.needs_input_grad[1]:
+            grad_input = torch.stack(grad_input_rows, dim=0).reshape_as(ffn_input)
+        grad_mask = None
+        if need_router_vjp:
+            grad_mask = torch.stack(grad_mask_rows, dim=0).reshape_as(st_mask)
+
+        return (
+            grad_output if ctx.needs_input_grad[0] else None,
+            grad_input,
+            grad_gate_weight,
+            grad_up_weight,
+            grad_down_weight,
+            None,
+            grad_mask,
+        )
 
 
 def compact_st_swiglu_residual(residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask):
