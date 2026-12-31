@@ -250,3 +250,42 @@ The open encoding design must not equate "expandable IDs" with "allocate a full 
 ### Immediate decision
 
 Do not select 32K, 64K, or 128K as the final ADGI vocabulary from this pilot. Preserve 128K as a measured upper comparison point. Next, establish a broader approved corpus and calculate the model-side cost under the intended 12–16 layer baseline width; then compare candidate output architectures under equal parameter and compute budgets. No production training is authorized by this experiment.
+
+
+## 12. Cost recalculation using the actual ADGI bootstrap configuration
+
+The previous illustrative table at widths 512/768/1024 was not the current bootstrap configuration. Repository inspection confirms the current native pretraining CLI defaults to:
+
+- 12 Transformer layers;
+- `d_model=128`, `d_ff=352`;
+- 4 query heads / 2 KV heads;
+- batch size 8 and active sequence window 768;
+- `tie_embeddings=True` in the native Transformer configuration.
+
+The model implementation uses one token embedding matrix and aliases `lm_head.weight` to that same parameter when tying is enabled. Therefore the vocabulary matrix is counted once in unique trainable parameters, but every output position still computes logits over the full vocabulary.
+
+For the current dense SwiGLU/GQA baseline, analytical parameter counting gives:
+
+| Vocabulary | Shared token matrix parameters | Total model parameters (tied) | Output MACs per predicted token |
+|---:|---:|---:|---:|
+| 32,768 | 4,194,304 | 6,410,112 | 4,194,304 |
+| 65,536 | 8,388,608 | 10,604,416 | 8,388,608 |
+| 131,072 | 16,777,216 | 18,993,024 | 16,777,216 |
+
+These are architecture-derived counts, not a GPU throughput measurement. The non-vocabulary portion is 2,215,808 parameters. Moving 32K → 128K adds 12,582,912 unique parameters even with tied weights; untied output weights would add another 12,582,912.
+
+### Full-sequence logits memory is a separate bottleneck
+
+At the CLI's default batch 8 × sequence 768, the logits tensor contains:
+
+| Vocabulary | Logit elements | FP32 storage if materialized | BF16/FP16 storage if materialized |
+|---:|---:|---:|---:|
+| 32,768 | 201,326,592 | 0.75 GiB | 0.375 GiB |
+| 65,536 | 402,653,184 | 1.50 GiB | 0.75 GiB |
+| 131,072 | 805,306,368 | 3.00 GiB | 1.50 GiB |
+
+This is the raw tensor-size estimate before accounting for gradients, cross-entropy intermediates, allocator overhead, or activation storage. Actual peak memory depends on dtype, loss implementation, kernels, and whether logits are materialized or streamed. It demonstrates why tied embeddings alone do not solve large-vocabulary training cost.
+
+### Immediate conclusion
+
+The 128K option triples total parameter count relative to 32K in this small 128-wide baseline and quadruples output-logit elements. The tokenizer's additional 15.1% compression from 32K to 128K must therefore be weighed against a much larger output distribution and memory footprint. This makes 32K a useful cost/performance control, not a final choice. The next required experiment is to measure real forward/backward peak memory and tokens/sec for the three capacities on the same hardware, batch, sequence length, precision, and optimizer; then compare equal-compute learning quality.
