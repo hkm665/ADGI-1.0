@@ -280,6 +280,23 @@ class TiledAdamWTests(unittest.TestCase):
             ))
 
 
+    def test_rejects_unsupported_mixed_parameter_and_state_dtypes(self):
+        cases = (
+            (torch.float64, torch.bfloat16),
+            (torch.bfloat16, torch.float32),
+            (torch.float16, torch.bfloat16),
+        )
+        for parameter_dtype, state_dtype in cases:
+            with self.subTest(parameter_dtype=parameter_dtype, state_dtype=state_dtype):
+                parameter = torch.nn.Parameter(torch.ones(4, dtype=parameter_dtype))
+                optimizer = TiledAdamW([parameter], state_dtype=state_dtype)
+                parameter.grad = torch.ones_like(parameter)
+                with self.assertRaisesRegex(ValueError, "FP32 parameters"):
+                    optimizer.step()
+                self.assertEqual(len(optimizer.state), 0)
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
