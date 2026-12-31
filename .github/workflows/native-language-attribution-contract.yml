@@ -43,4 +43,6 @@ jobs:
             tests.test_native_data.NativeTextCorpusTests.test_block_language_contributions_sum_to_causal_target_count \
             tests.test_native_data.NativeTextCorpusTests.test_cognitive_blocks_expose_actual_language_token_contributions \
             tests.test_native_data.NativeTextCorpusTests.test_sampler_replays_blocks_by_actual_contribution_not_majority_label \
+            tests.test_native_data.NativeTextCorpusTests.test_full_coverage_sampler_handles_mixed_language_blocks_with_one_majority_label \
+            tests.test_native_data.NativeTextCorpusTests.test_fixed_size_sampler_does_not_claim_actual_balance_guarantee \
             tests.test_native_data.NativeTextCorpusTests.test_token_balanced_sampler_reproducibly_equalizes_zh_en_target_tokens -v
