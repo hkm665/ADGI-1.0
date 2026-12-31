@@ -439,3 +439,36 @@ Measured configuration: two FP32 moment tensors, 262,144 elements each (2 MiB to
 Interpretation: this is a small synthetic CPU-only measurement on a GitHub-hosted Ubuntu runner. The process baseline is much larger than the measured state, so the RSS deltas are noisy and should not be extrapolated. The observed post-restore RSS increase is about 2.85 MiB, but it includes source and restored candidate stores, Python/PyTorch allocator behavior, and process overhead. It does not show a reduction in total host RAM. The measured publication and restore times also include per-shard serialization, checksums, filesystem operations, and Python overhead; they are not a comparative speedup claim.
 
 **Decision:** retain the benchmark as a measurement baseline, but do not scale up or optimize based on this one sample. The current restore path deliberately constructs a complete candidate in-memory moment store before swapping it into the optimizer. The next meaningful research question is whether an on-demand shard cache can preserve optimizer semantics while keeping only a bounded number of moment tiles resident. That requires redesigning the optimizer's read/write lifecycle and defining eviction, dirty-tile durability, step commit, and crash-recovery semantics. Keep it isolated from native training; do not claim bounded host RAM or CUDA savings.
+
+
+## On-demand disk tile cache: design gate (2026-12-31)
+
+The RSS/I/O benchmark confirms that the current disk API is a checkpoint transport, not an optimizer-state paging layer. `iter_current_tiles()` bounds the decoded payload yielded per iteration, but `InMemoryCPUShardStore.from_tiles()` retains every restored moment tile. A true host-RAM reduction requires replacing the in-memory moment store used by the optimizer, not changing only the restore iterator.
+
+### Candidate cache contract
+
+A future isolated prototype may use a bounded LRU cache keyed by (stable parameter name, moment kind, tile offset), with:
+- a hard maximum resident tile count/byte budget;
+- per-entry generation/version and clean/dirty state;
+- pinning while a tile participates in an update, so it cannot be evicted mid-operation;
+- checksum verification on disk read and write;
+- dirty eviction that writes into an unpublished next-generation staging directory;
+- cache invalidation only after a generation becomes authoritative;
+- explicit rejection of concurrent writers/readers until leases and locking are designed.
+
+### Step/checkpoint boundary
+
+The immutable-generation protocol suggests a write-new-generation approach: unchanged shards may be reused, changed moment tiles are written to a staging generation, and the new CURRENT pointer is published only after all required shards and metadata validate. However, optimizer moments and model parameters are one logical training state. Publishing optimizer CURRENT independently of a model checkpoint can create a mismatched pair after process interruption. The cache prototype must therefore state whether it is only a recoverable optimizer-state journal or part of a coordinated model+optimizer checkpoint transaction.
+
+For the first correctness experiment, do not promise rollback of an interrupted in-memory optimizer step. If an unexpected failure occurs after parameter tiles have been copied, mark the optimizer/process tainted and require process disposal plus restoration from the last coordinated model-and-optimizer checkpoint. A later journal/transaction design can strengthen this boundary. Never resume from a partially updated live instance.
+
+### Go/no-go criteria before implementation
+
+1. A byte-budgeted cache test proves resident moment payload never exceeds the configured budget plus one pinned working tile.
+2. LRU eviction and reload preserve exact tile values and checksums across mixed tensor shapes and uneven tails.
+3. A dirty-tile write failure leaves the prior committed generation readable and does not mark the new generation current.
+4. Restart from the last committed generation reconstructs the exact optimizer state; parameter/model checkpoint pairing is validated separately.
+5. A multi-step trajectory test matches the selected FP32 reference within the established CPU adapter tolerance.
+6. Benchmarks compare the cache against the current all-in-memory adapter at the same state size, reporting peak RSS, bytes read/written, cache hit/miss rate, and step/checkpoint latency.
+
+**Decision:** this is the next candidate architecture, not implemented code. Do not start by replacing `CPUShardAdamW.store` in place: first build and test the standalone byte-budgeted tile cache and its failure contract. Do not integrate it into the native trainer or describe it as production disk offload.
