@@ -159,6 +159,21 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             tensors, manifest = store.load_current()
             self.assertEqual(manifest["parent_generation"], 0)
             self.assertTrue(torch.equal(tensors["moment_m"], initial + 3.0))
+
+            # Reuse the cache after publication and commit a second generation.
+            for increment in (4.0, 8.0):
+                for start in (0, 2, 4):
+                    key = cache_tile_key("moment_m", start)
+                    cache.write(key, cache.read(key) + increment)
+            generation2 = publish_cached_tiles(cache, store, step=4, expected_parent=1,
+                                                staged_tiles=stage)
+            tensors2, manifest2 = store.load_current()
+            self.assertEqual(generation2, 2)
+            self.assertEqual(manifest2["parent_generation"], 1)
+            self.assertTrue(torch.equal(tensors2["moment_m"], initial + 15.0))
+            self.assertEqual(stage.base_generation, 2)
+            self.assertEqual(len(stage), 0)
+
     def test_multiround_update_survives_precommit_faults_and_retry(self):
         for fault_stage in ("after_shard", "after_manifest", "after_generation_rename", "after_current_temp"):
             with self.subTest(fault_stage=fault_stage), tempfile.TemporaryDirectory() as directory:
