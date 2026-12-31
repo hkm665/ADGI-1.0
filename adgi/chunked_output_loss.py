@@ -1,0 +1,86 @@
+"""Memory-bounded exact cross-entropy for dense vocabulary projections.
+
+This experimental utility computes the same mean next-token cross-entropy as
+PyTorch's dense projection + cross_entropy path, while materializing logits
+for only a bounded number of positions at a time in both forward and backward.
+It is intentionally not wired into the production training path yet.
+"""
+from __future__ import annotations
+
+import torch
+import torch.nn.functional as F
+
+
+class _ChunkedLinearCrossEntropy(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, hidden_states, weight, targets, chunk_size, ignore_index):
+        if hidden_states.ndim != 2 or weight.ndim != 2 or targets.ndim != 1:
+            raise ValueError("expected hidden [N,D], weight [V,D], targets [N]")
+        if hidden_states.shape[0] != targets.shape[0]:
+            raise ValueError("hidden and target position counts must match")
+        if hidden_states.shape[1] != weight.shape[1]:
+            raise ValueError("hidden and output weight dimensions must match")
+        if hidden_states.device != weight.device or targets.device != hidden_states.device:
+            raise ValueError("hidden, weight, and targets must share a device")
+        if hidden_states.dtype != weight.dtype or not hidden_states.is_floating_point():
+            raise TypeError("hidden and weight must share a floating-point dtype")
+        if targets.dtype != torch.int64:
+            raise TypeError("targets must use torch.int64")
+        if not isinstance(chunk_size, int) or chunk_size <= 0:
+            raise ValueError("chunk_size must be a positive integer")
+        valid = targets != int(ignore_index)
+        count = int(valid.sum().item())
+        if count == 0:
+            raise ValueError("targets must contain at least one non-ignored label")
+        if torch.any(valid & ((targets < 0) | (targets >= weight.shape[0]))):
+            raise ValueError("target outside output vocabulary")
+        loss_sum = hidden_states.new_zeros(())
+        for start in range(0, targets.numel(), chunk_size):
+            end = min(start + chunk_size, targets.numel())
+            logits = F.linear(hidden_states[start:end], weight)
+            loss_sum = loss_sum + F.cross_entropy(
+                logits, targets[start:end], ignore_index=int(ignore_index),
+                reduction="sum",
+            )
+        ctx.save_for_backward(hidden_states, weight, targets)
+        ctx.chunk_size = chunk_size
+        ctx.ignore_index = int(ignore_index)
+        ctx.valid_count = count
+        return loss_sum / count
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        hidden_states, weight, targets = ctx.saved_tensors
+        grad_hidden = torch.zeros_like(hidden_states)
+        grad_weight = torch.zeros_like(weight)
+        chunk_size = ctx.chunk_size
+        ignore_index = ctx.ignore_index
+        scale = grad_output / ctx.valid_count
+        for start in range(0, targets.numel(), chunk_size):
+            end = min(start + chunk_size, targets.numel())
+            hidden = hidden_states[start:end]
+            target = targets[start:end]
+            logits = F.linear(hidden, weight)
+            probabilities = torch.softmax(logits, dim=-1)
+            valid = target != ignore_index
+            if valid.any():
+                rows = torch.arange(end - start, device=target.device)[valid]
+                probabilities[rows, target[valid]] -= 1
+            probabilities.mul_(scale)
+            grad_hidden[start:end] = probabilities @ weight
+            grad_weight.add_(probabilities.transpose(0, 1) @ hidden)
+        return grad_hidden, grad_weight, None, None, None
+
+
+def chunked_linear_cross_entropy(
+    hidden_states: torch.Tensor,
+    weight: torch.Tensor,
+    targets: torch.Tensor,
+    *,
+    chunk_size: int,
+    ignore_index: int = -100,
+) -> torch.Tensor:
+    """Return mean CE without retaining a full [positions, vocabulary] tensor."""
+    return _ChunkedLinearCrossEntropy.apply(
+        hidden_states, weight, targets, chunk_size, ignore_index
+    )
