@@ -9,6 +9,8 @@ on:
       - "adgi/chunked_output_loss.py"
       - "adgi/streaming_vocab_cross_entropy.py"
       - "adgi/tiled_adamw.py"
+      - "adgi/optimizer_state_shards.py"
+      - "tests/test_optimizer_state_shards.py"
       - "tests/test_tiled_adamw.py"
       - "tests/test_chunked_output_loss.py"
       - "tests/test_chunked_output_vocab_tiling.py"
@@ -42,12 +44,14 @@ jobs:
           adgi/chunked_output_loss.py
           adgi/streaming_vocab_cross_entropy.py
           adgi/tiled_adamw.py
+          adgi/optimizer_state_shards.py
           adgi/native_transformer.py
           tests/test_chunked_output_loss.py
           tests/test_chunked_output_model_parity.py
           tests/test_chunked_output_vocab_tiling.py
           tests/test_streaming_vocab_cross_entropy.py
           tests/test_tiled_adamw.py
+          tests/test_optimizer_state_shards.py
       - name: Run exact loss and gradient equivalence tests
         run: >-
           python -m unittest
@@ -55,4 +59,5 @@ jobs:
           tests.test_chunked_output_model_parity
           tests.test_chunked_output_vocab_tiling
           tests.test_streaming_vocab_cross_entropy
-          tests.test_tiled_adamw -v
+          tests.test_tiled_adamw
+          tests.test_optimizer_state_shards -v
