@@ -165,6 +165,46 @@ class NativeDynamicCapacityCheckpointContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "model configuration"):
                     _validate_capacity_growth_manifest_binding(manifest, config)
 
+    def test_legacy_checkpoint_without_manifest_remains_loadable_without_expectation(self):
+        source = self.build(808)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-native.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload.pop("capacity_growth_manifest", None)
+            torch.save(payload, path)
+            target = self.build(809)
+            result = load_native_checkpoint(path, target)
+        self.assertIsNone(result["capacity_growth_manifest"])
+        for name, value in source.state_dict().items():
+            torch.testing.assert_close(value, target.state_dict()[name], rtol=0, atol=0)
+
+    def test_legacy_checkpoint_without_manifest_rejects_explicit_expectation_before_mutation(self):
+        source = self.build(810)
+        manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-native.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload.pop("capacity_growth_manifest", None)
+            torch.save(payload, path)
+            target = self.build(811)
+            optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            before = {key: value.detach().clone() for key, value in target.state_dict().items()}
+            optimizer_before = copy.deepcopy(optimizer.state_dict())
+            rng_before = torch.random.get_rng_state().clone()
+            with self.assertRaisesRegex(ValueError, "missing the expected capacity growth manifest"):
+                load_native_checkpoint(
+                    path,
+                    target,
+                    optimizer=optimizer,
+                    expected_capacity_growth_manifest=manifest,
+                )
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
+        self.assertEqual(optimizer.state_dict(), optimizer_before)
+        for key, value in before.items():
+            torch.testing.assert_close(value, target.state_dict()[key], rtol=0, atol=0)
+
     def test_router_and_basis_are_registered_before_optimizer_creation(self):
         model = self.build(707)
         optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
