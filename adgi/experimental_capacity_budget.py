@@ -40,6 +40,8 @@ def estimate_capacity_budget(
             raise ValueError(f"{name} must be a positive integer")
     if representation_width % 4:
         raise ValueError("representation_width must be divisible by four")
+    if residual_width != representation_width:
+        raise ValueError("this pilot reference requires residual_width == representation_width")
     if router_enabled:
         if (isinstance(router_input_width, bool) or not isinstance(router_input_width, int)
                 or router_input_width <= 0):
