@@ -126,10 +126,10 @@ class DiskTileStagingAreaTests(unittest.TestCase):
                 with self.assertRaisesRegex(OSError, "index failure"):
                     area[key] = torch.tensor([8.0, 9.0])
             self.assertEqual(area.total_bytes, prior_total)
-            # The failed index write may have replaced STAGING.json before
-            # directory fsync failed. Keep both payloads until restart can
-            # inspect the durable index and safely remove any orphan.
-            self.assertEqual(len(list(Path(directory).glob("*.tile"))), 2)
+            # This injected failure occurs before index replacement. The
+            # old on-disk index proves the new payload is unreferenced, so it
+            # is safe to remove immediately.
+            self.assertEqual(len(list(Path(directory).glob("*.tile"))), 1)
             reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
             self.assertTrue(torch.equal(reopened[key], original))
             self.assertEqual(len(list(Path(directory).glob("*.tile"))), 1)
