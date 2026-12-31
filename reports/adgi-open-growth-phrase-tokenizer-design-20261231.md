@@ -640,3 +640,24 @@ The previous 20-case ablation showed that a phrase-count cap does not directly c
 A first implementation filtered on source candidate span count; the regression test exposed an edge-boundary mismatch. The implementation was corrected to measure the final joined phrase with the same reversible lexical segmentation used by mining. The corrected cloud run is [Run 52976055644](https://github.com/hkm665/ADGI-1.0/actions/runs/52976055644), pending at the time of this report update. Earlier failing runs are retained as regression evidence, not presented as passes.
 
 No production tokenizer, default training configuration or model weights are changed. The new constraint is experimental and will only be considered further if the cloud regression suite and matched-budget learning ablation pass.
+
+### Phrase-unit length × target-position-matched learning ablation (2026-12-31)
+
+Cloud run [52976104835](https://github.com/hkm665/ADGI-1.0/actions/runs/52976104835) completed successfully at exact HEAD `1c47bdba6930dd2431f44beecd72ee65fc86f75d`; artifact `tokenizer-embedding-transformer-experiment` ID `18334491877` contains 30 configurations (5 seeds × maximum decoded lexical-unit lengths 1/2/3/4/6/8), with BAPL and matched-vocabulary byte-BPE for each (60 from-scratch model runs). The phrase-unit regression test passed in the same workflow. The corpus remains synthetic (4 training / 4 validation examples), with a 2-layer width-64 model and 32 base byte-BPE updates. BAPL optimizer updates are increased to approximately match total next-token target positions.
+
+| Maximum phrase units | Mean mined phrases | BAPL validation BPB (mean ± SD) | Byte-BPE validation BPB (mean ± SD) | BAPL steps (mean) | BAPL / BPE total source-byte exposure |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 8 | 4.2193 ± 0.0477 | 4.8342 ± 0.0955 | 42 | 1.31× |
+| 2 | 8 | 5.6725 ± 0.1101 | 4.8342 ± 0.0955 | 70 | 2.19× |
+| 3 | 8 | 7.8045 ± 0.4610 | 4.8342 ± 0.0955 | 133 | 4.16× |
+| 4 | 6 | 8.4883 ± 1.2743 | 4.8141 ± 0.1126 | 186 | 5.81× |
+| 6 | 4 | 10.8344 ± 0.5015 | 4.7439 ± 0.0884 | 248 | 7.75× |
+| 8 | 3 | 10.7210 ± 1.1545 | 4.8572 ± 0.1502 | 342 | 10.69× |
+
+Interpretation is deliberately narrow:
+- The only positive row is the one-unit limit. Its mined units are mostly individual Han characters/punctuation (not multi-unit phrases); on this tiny fixture it improves validation BPB by about 12.7% versus matched-vocabulary byte-BPE.
+- Limits of 2 or more are worse on validation, with a widening gap as BAPL steps and source-byte exposure grow. Training BPB falls toward zero while validation BPB rises, consistent with severe memorization/overfitting of the four-example training set.
+- This is a target-position-matched, not source-byte-matched or compute-matched, comparison. BAPL's extra steps mean it sees 1.31× to 10.69× the source bytes of byte-BPE. The table therefore does not isolate phrase length from repeated-example exposure and optimizer-update count. The previous fixed-step phrase-count matrix remains a separate fixed-source-byte exposure probe.
+- The current evidence supports testing atomic character-sized units separately from multi-unit phrase mining. It does not justify selecting a default tokenizer or claiming general language superiority.
+
+The next controlled comparison should hold source-byte exposure / optimizer updates fixed while varying the same lexical-unit limits, then compare against the target-position-matched matrix above. Keep the tiny synthetic limitation explicit. No OASST1 fitting, sampler modification, production tokenizer replacement or production weight update is authorized; production eligibility remains `NOT_APPROVED`.
