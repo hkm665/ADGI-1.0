@@ -502,7 +502,7 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(first_indices, second_indices)
         self.assertNotEqual(first_indices, third_indices)
         stats = first.epoch_stats()
-        ratio = stats["zh_en_target_token_balance_ratio"]
+        ratio = stats["zh_en_actual_token_contribution_balance_ratio"]
         self.assertIsNotNone(ratio)
         self.assertGreater(ratio, 0.90)
         self.assertLess(ratio, 1.10)
@@ -512,7 +512,7 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
         self.assertEqual(stats["samples_drawn"], 4000)
         self.assertTrue(stats["expected_zh_en_target_token_balance"])
-        sampled = stats["sampled_target_tokens_by_language"]
+        sampled = stats["sampled_target_tokens_by_block_label_proxy"]
         expected_other_ratio = dataset_totals["other"] / (
             (dataset_totals["zh"] + dataset_totals["en"]) / 2
         )
@@ -529,6 +529,12 @@ class NativeTextCorpusTests(unittest.TestCase):
         class UnevenDataset:
             language_labels = ["zh", "zh", "zh", "en"]
             target_token_counts = [1, 1, 1, 1000]
+            language_token_contributions = [
+                {"zh": 1.0, "en": 0.0, "other": 0.0},
+                {"zh": 1.0, "en": 0.0, "other": 0.0},
+                {"zh": 1.0, "en": 0.0, "other": 0.0},
+                {"zh": 0.0, "en": 1000.0, "other": 0.0},
+            ]
             def __len__(self):
                 return len(self.language_labels)
 
@@ -541,8 +547,8 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(set(indices), {0, 1, 2, 3})
         stats = sampler.epoch_stats()
         self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 1, "zh": 3})
-        self.assertGreaterEqual(stats["sampled_target_tokens_by_language"]["zh"], 1000)
-        self.assertGreaterEqual(stats["zh_en_target_token_balance_ratio"], 0.99)
+        self.assertGreaterEqual(stats["sampled_target_tokens_by_block_label_proxy"]["zh"], 1000)
+        self.assertGreaterEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 0.99)
         self.assertEqual(stats["samples_drawn"], len(indices))
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
@@ -550,6 +556,12 @@ class NativeTextCorpusTests(unittest.TestCase):
         class UnevenDataset:
             language_labels = ["zh", "zh", "en", "en"]
             target_token_counts = [2, 7, 3, 80]
+            language_token_contributions = [
+                {"zh": 2.0, "en": 0.0, "other": 0.0},
+                {"zh": 7.0, "en": 0.0, "other": 0.0},
+                {"zh": 0.0, "en": 3.0, "other": 0.0},
+                {"zh": 0.0, "en": 80.0, "other": 0.0},
+            ]
             def __len__(self):
                 return len(self.language_labels)
 
