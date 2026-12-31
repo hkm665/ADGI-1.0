@@ -150,3 +150,37 @@ This first harness does **not** yet include the fixed-small-width baseline,
 GPU timing, full Transformer timing, or training-quality measurements. Its
 results are only an initial CPU kernel-level diagnostic and must not be
 presented as deployment acceleration.
+
+
+## First CPU microbenchmark result (W=128, H=256)
+
+The first cloud CPU run used batch=2, sequence=32 (64 positions), block_size=16,
+active_coordinates=64 (50% of width), float32, and one CPU thread. Median
+forward latency in milliseconds:
+
+| Unique mask patterns | Dense masked | Grouped sparse | Per-position sparse |
+|---:|---:|---:|---:|
+| 1 | 0.184 | 0.229 | 3.050 |
+| 4 | 0.184 | 0.426 | 3.084 |
+| 16 | 0.184 | 1.206 | 3.096 |
+| 32 | 0.184 | 2.296 | 3.075 |
+
+Backward median latency in milliseconds:
+
+| Unique mask patterns | Dense masked | Grouped sparse | Per-position sparse |
+|---:|---:|---:|---:|
+| 1 | 0.671 | 0.673 | 13.890 |
+| 4 | 0.659 | 1.363 | 14.501 |
+| 16 | 0.658 | 4.065 | 14.140 |
+| 32 | 0.675 | 7.769 | 16.445 |
+
+This preliminary result falsifies any claim that the current grouped reference
+is faster than dense at 50% active width on this CPU setup. Grouping greatly
+reduces the overhead of the per-position Python reference, but does not beat
+dense masked execution; increasing mask diversity makes it progressively
+slower. This is one CPU runner/configuration only, not a GPU or deployment
+conclusion.
+
+The workflow now sweeps active block counts 1, 2, and 4 (12.5%, 25%, and 50%
+of width) to test whether lower active capacity changes the result. The
+benchmark still does not include fixed-small-width or end-to-end model quality.
