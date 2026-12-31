@@ -53,6 +53,44 @@ class ChunkedOutputLossTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(embedding.weight.grad).all())
         self.assertGreater(float(embedding.weight.grad.abs().sum()), 0.0)
 
+
+    def test_low_precision_loss_and_gradients_match_dense(self):
+        for dtype, atol, rtol in (
+            (torch.bfloat16, 2e-2, 2e-2),
+            (torch.float16, 5e-3, 5e-3),
+        ):
+            with self.subTest(dtype=dtype):
+                torch.manual_seed(2026)
+                positions, width, vocab = 13, 8, 31
+                hidden_a = torch.randn(positions, width, dtype=dtype, requires_grad=True)
+                weight_a = torch.randn(vocab, width, dtype=dtype, requires_grad=True)
+                hidden_b = hidden_a.detach().clone().requires_grad_(True)
+                weight_b = weight_a.detach().clone().requires_grad_(True)
+                targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+                targets[[2, 7, 11]] = -100
+
+                dense_loss = F.cross_entropy(
+                    F.linear(hidden_a, weight_a), targets, ignore_index=-100
+                )
+                dense_loss.backward()
+                chunked_loss = chunked_linear_cross_entropy(
+                    hidden_b, weight_b, targets, chunk_size=4
+                )
+                chunked_loss.backward()
+
+                self.assertTrue(torch.isfinite(chunked_loss))
+                self.assertTrue(torch.allclose(
+                    dense_loss.float(), chunked_loss.float(), atol=atol, rtol=rtol
+                ))
+                self.assertTrue(torch.isfinite(hidden_b.grad).all())
+                self.assertTrue(torch.isfinite(weight_b.grad).all())
+                self.assertTrue(torch.allclose(
+                    hidden_a.grad.float(), hidden_b.grad.float(), atol=atol, rtol=rtol
+                ))
+                self.assertTrue(torch.allclose(
+                    weight_a.grad.float(), weight_b.grad.float(), atol=atol, rtol=rtol
+                ))
+
     def test_rejects_all_ignored_targets(self):
         hidden = torch.randn(3, 4)
         weight = torch.randn(8, 4)
