@@ -1022,3 +1022,8 @@ Cloud validation for the gradient-scale characterization completed successfully 
 Interpretation: this deterministic test did not observe BF16 moment values becoming exactly zero at these scales, but second-moment relative error rose to about 5.75% at 1e-9. Parameter max-absolute deviation remained below 8.1e-4 in this setup. This is not a general stability guarantee: the experiment uses a fixed synthetic gradient pattern, one CPU environment, 200 updates, no Transformer training, and no CUDA. It supports further characterization only; it does not establish that BF16 optimizer state is safe for pretraining.
 
 The cloud run URL is `https://github.com/hkm665/ADGI-1.0/actions/runs/52961278808`. No native trainer integration or formal training was performed.
+
+
+### FP16-versus-BF16 moment storage comparison queued
+
+The optimizer already supports FP16 or BF16 moment storage with FP32 parameters under the same widened-arithmetic policy. Added a paired 200-step gradient-scale test for both dtypes at scales 1, 1e-3, 1e-6, and 1e-9. It records zero-valued first/second moment elements and exact persistent moment bytes. This comparison is important because FP16 offers more significand precision but a narrower exponent range, while BF16 trades significand precision for FP32-like exponent range. Await cloud CI before drawing a conclusion. The comparison remains synthetic and does not imply a training recommendation.
