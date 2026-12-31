@@ -34,16 +34,30 @@ class TiledAdamW(Optimizer):
         weight_decay: float = 1e-2,
         tile_size: int = 65536,
     ) -> None:
+        for name, value in (("lr", lr), ("eps", eps), ("weight_decay", weight_decay)):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+            ):
+                raise ValueError(f"{name} must be a finite number")
         if lr < 0:
             raise ValueError("lr must be non-negative")
         if eps < 0:
             raise ValueError("eps must be non-negative")
         if weight_decay < 0:
             raise ValueError("weight_decay must be non-negative")
-        if (not isinstance(tile_size, int)) or tile_size <= 0:
+        if isinstance(tile_size, bool) or not isinstance(tile_size, int) or tile_size <= 0:
             raise ValueError("tile_size must be a positive integer")
-        if len(betas) != 2 or not all(0 <= b < 1 for b in betas):
-            raise ValueError("betas must contain two values in [0, 1)")
+        if (
+            not isinstance(betas, (tuple, list)) or len(betas) != 2
+            or any(
+                isinstance(beta, bool) or not isinstance(beta, (int, float))
+                or not math.isfinite(float(beta)) or not 0 <= beta < 1
+                for beta in betas
+            )
+        ):
+            raise ValueError("betas must contain two finite values in [0, 1)")
         defaults = dict(
             lr=float(lr), betas=tuple(float(b) for b in betas),
             eps=float(eps), weight_decay=float(weight_decay),
