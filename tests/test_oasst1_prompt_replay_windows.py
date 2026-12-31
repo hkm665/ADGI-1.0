@@ -5,6 +5,7 @@ from scripts.audit_oasst1_prompt_replay_windows import (
     _prompt_replay_turn_with_multiturn_history, _prior_turn_suffix_coverage,
     _summarize_prior_turn_pair_coverage, _authoritative_message_turns,
     _allocate_previous_pair_budget, _prompt_replay_turn_with_pair_history,
+    _prior_dialogue_token_indices,
 )
 
 
@@ -219,6 +220,19 @@ class PromptReplayWindowTests(unittest.TestCase):
                 answer_count=4, max_seq_len=8, prior_history_cap=2,
                 min_answer_targets=0,
             )
+
+    def test_prior_dialogue_count_includes_zero_width_assistant_eos_tokens(self):
+        spans = [(0, 0), (0, 5), (5, 5), (5, 10), (10, 10)]
+        self.assertEqual(
+            _prior_dialogue_token_indices(spans, 5, [2, 4], 1),
+            [1, 2],
+        )
+        self.assertEqual(
+            _prior_dialogue_token_indices(spans, 10, [2, 4], 2),
+            [1, 2, 3, 4],
+        )
+        with self.assertRaises(ValueError):
+            _prior_dialogue_token_indices(spans, 5, [2], 2)
 
     def test_pair_budget_is_split_and_unused_quota_is_redistributed(self):
         self.assertEqual(_allocate_previous_pair_budget(20, 20, 10, "balanced"), (5, 5))
