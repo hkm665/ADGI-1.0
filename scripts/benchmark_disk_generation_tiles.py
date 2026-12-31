@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import tempfile
 import time
 from pathlib import Path
 
 import torch
 
-from adgi.cpu_shard_adamw import CPUShardAdamW
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from adgi.disk_generation_store import DiskTensorGenerationStore
 from adgi.optimizer_state_shards import InMemoryCPUShardStore
 
@@ -71,9 +72,10 @@ def run(numel: int, tile_numel: int) -> dict:
         after_restore = _rss_kib()
 
         # Verify both ends of each restored tensor without assembling a full tensor.
+        last_start = ((numel - 1) // tile_numel) * tile_numel
         for key in ("moment_m", "moment_v"):
             expected = 0.125 if key == "moment_m" else 0.25
-            for offset in (0, max(0, numel - min(tile_numel, numel))):
+            for offset in sorted({0, last_start}):
                 end = min(offset + tile_numel, numel)
                 actual = restored.read_tile(key, offset, end)
                 if not torch.equal(actual, torch.full_like(actual, expected)):
