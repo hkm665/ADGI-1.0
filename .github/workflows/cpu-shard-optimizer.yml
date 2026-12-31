@@ -53,7 +53,7 @@ jobs:
         run: python -m unittest tests.test_disk_generation_store -v
       - name: Validate bounded cache generation transaction adapter
         run: python -m unittest tests.test_disk_tile_cache_adapter -v
-      - name: Validate disk-backed tile staging quota and recovery
+      - name: Validate disk-backed tile staging, multi-round updates, and fault recovery
         run: python -m unittest tests.test_disk_tile_staging -v
       - name: Measure synthetic CPU tile checkpoint RSS and I/O
         run: python scripts/benchmark_disk_generation_tiles.py --numel 4194304 --tile-numel 1048576
