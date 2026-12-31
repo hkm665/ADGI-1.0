@@ -73,6 +73,25 @@ class TiledAdamW(Optimizer):
         )
         super().__init__(params, defaults)
 
+    def load_state_dict(self, state_dict):
+        """Restore optimizer state without losing the configured moment dtype.
+
+        PyTorch's generic optimizer loader may cast floating state to the
+        parameter dtype. Re-apply the explicit state_dtype policy after loading.
+        """
+        super().load_state_dict(state_dict)
+        for group in self.param_groups:
+            configured_dtype = group.get("state_dtype")
+            for parameter in group["params"]:
+                state = self.state.get(parameter, {})
+                if not state:
+                    continue
+                target_dtype = parameter.dtype if configured_dtype is None else configured_dtype
+                for name in ("exp_avg", "exp_avg_sq"):
+                    value = state.get(name)
+                    if isinstance(value, torch.Tensor) and value.dtype != target_dtype:
+                        state[name] = value.to(dtype=target_dtype)
+
     @torch.no_grad()
     def step(self, closure=None):
         if closure is not None:
