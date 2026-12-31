@@ -29,6 +29,30 @@ def gini(values):
             / (n * total) - (n + 1) / n)
 
 
+def count_distribution(counter, *, value_name):
+    values = sorted(int(value) for value in counter.values())
+    if not values:
+        return {"unique_dialogues": 0, "total": 0, "min": 0, "p50": 0,
+                "p90": 0, "p95": 0, "p99": 0, "max": 0, "top_20": []}
+    def percentile(fraction):
+        index = max(0, math.ceil(len(values) * fraction) - 1)
+        return values[index]
+    return {
+        "unique_dialogues": len(values),
+        "total": sum(values),
+        "min": values[0],
+        "p50": percentile(0.50),
+        "p90": percentile(0.90),
+        "p95": percentile(0.95),
+        "p99": percentile(0.99),
+        "max": values[-1],
+        "top_20": [
+            {"dialogue_id": key, value_name: value}
+            for key, value in sorted(counter.items(), key=lambda item: (-item[1], str(item[0])))[:20]
+        ],
+    }
+
+
 def concentration(counter):
     values = sorted(counter.values(), reverse=True)
     total = sum(values)
@@ -78,6 +102,7 @@ def main():
     )
 
     all_dialogue_tokens = Counter()
+    dialogue_window_counts = Counter()
     dialogue_update_presence = Counter()
     update_rows = []
     pending = Counter()
@@ -122,6 +147,7 @@ def main():
             if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
                 raise ValueError(f"batch {batch_count}: invalid supervised_target_tokens")
             batch_sources[dialogue_id] += count
+            dialogue_window_counts[dialogue_id] += 1
         if sum(batch_sources.values()) != shifted_targets:
             raise ValueError(
                 f"batch {batch_count}: provenance={sum(batch_sources.values())} "
@@ -163,6 +189,9 @@ def main():
             "update_rows": len(update_rows),
         },
         "dialogue_exposure": concentration(all_dialogue_tokens),
+        "dialogue_window_exposure": count_distribution(
+            dialogue_window_counts, value_name="window_count"
+        ),
         "dialogue_update_presence": concentration(dialogue_update_presence),
         "per_update": update_rows,
         "limitations": [
