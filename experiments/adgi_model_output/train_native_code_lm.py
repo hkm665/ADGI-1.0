@@ -181,6 +181,11 @@ def evaluate(model, examples, *, batch_size: int, device) -> dict[str, float | i
     model.eval()
     total_nll = 0.0
     total_codes = 0
+    unicode_codepoints = 0
+    unicode_nll_sum = 0.0
+    unicode_byte_correct = 0
+    unicode_codepoint_correct = 0
+    unicode_valid_codepoints = 0
     with torch.no_grad():
         for start in range(0, len(examples), batch_size):
             inputs, targets = _batch(examples[start:start + batch_size], device)
@@ -188,14 +193,28 @@ def evaluate(model, examples, *, batch_size: int, device) -> dict[str, float | i
             count = int(result["active_count"].item())
             total_nll += float(result["loss"].item()) * count
             total_codes += count
+            unicode_metrics = model.objective.unicode_evaluation(
+                result["hidden_states"], targets
+            )
+            unicode_codepoints += unicode_metrics["unicode_codepoints"]
+            unicode_nll_sum += unicode_metrics["unicode_nll_sum"]
+            unicode_byte_correct += unicode_metrics["unicode_byte_correct"]
+            unicode_codepoint_correct += unicode_metrics["unicode_codepoint_correct"]
+            unicode_valid_codepoints += unicode_metrics["unicode_valid_codepoints"]
     if total_codes == 0:
         raise ValueError("evaluation split contains no active target codes")
+    byte_count = 3 * unicode_codepoints
     return {
         "nll_per_code": total_nll / total_codes,
         "nll_sum": total_nll,
         "perplexity": math.exp(min(total_nll / total_codes, 80.0)),
         "active_codes": total_codes,
         "examples": len(examples),
+        "unicode_codepoints": unicode_codepoints,
+        "unicode_nll_per_byte": unicode_nll_sum / byte_count if byte_count else 0.0,
+        "unicode_byte_accuracy": unicode_byte_correct / byte_count if byte_count else 0.0,
+        "unicode_codepoint_accuracy": unicode_codepoint_correct / unicode_codepoints if unicode_codepoints else 0.0,
+        "unicode_greedy_valid_rate": unicode_valid_codepoints / unicode_codepoints if unicode_codepoints else 0.0,
     }
 
 
