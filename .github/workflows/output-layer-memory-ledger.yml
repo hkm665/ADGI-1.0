@@ -5,6 +5,7 @@ on:
       - chatgpt/open-language-encoding-spec-20261231
     paths:
       - "scripts/estimate_output_layer_memory.py"
+      - "tests/test_output_layer_memory_ledger.py"
       - ".github/workflows/output-layer-memory-ledger.yml"
   workflow_dispatch:
 
@@ -19,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Test ledger arithmetic and validation
+        run: python -m unittest tests.test_output_layer_memory_ledger -v
       - name: Run FP32 master-weight and direct BF16 ledger cases
         run: |
           python scripts/estimate_output_layer_memory.py \
