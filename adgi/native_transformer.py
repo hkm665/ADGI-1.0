@@ -100,6 +100,45 @@ class ByteTokenizer:
     raise ValueError("token ID is outside the byte vocabulary")
    if value>=4: data.append(value-4)
   return data.decode("utf-8",errors=errors)
+ def audit_decode(self,ids):
+  """Return raw byte evidence and strict UTF-8 status without hiding failures."""
+  raw=bytearray()
+  special_token_ids=[]
+  for token in ids:
+   value=int(token)
+   if value < 0 or value >= self.vocab_size:
+    raise ValueError("token ID is outside the byte vocabulary")
+   if value < 4:
+    special_token_ids.append(value)
+   else:
+    raw.append(value-4)
+  raw_bytes=bytes(raw)
+  try:
+   decoded=raw_bytes.decode("utf-8",errors="strict")
+  except UnicodeDecodeError as exc:
+   trailing_incomplete=(exc.end==len(raw_bytes) and exc.reason=="unexpected end of data")
+   return {
+    "valid_utf8":False,
+    "decoded_text":None,
+    "raw_bytes_hex":raw_bytes.hex(),
+    "raw_byte_count":len(raw_bytes),
+    "special_token_ids":special_token_ids,
+    "invalid_start":exc.start,
+    "invalid_end":exc.end,
+    "invalid_reason":exc.reason,
+    "trailing_incomplete_codepoint":trailing_incomplete,
+   }
+  return {
+   "valid_utf8":True,
+   "decoded_text":decoded,
+   "raw_bytes_hex":raw_bytes.hex(),
+   "raw_byte_count":len(raw_bytes),
+   "special_token_ids":special_token_ids,
+   "invalid_start":None,
+   "invalid_end":None,
+   "invalid_reason":None,
+   "trailing_incomplete_codepoint":False,
+  }
  def to_metadata(self):
   return {"tokenizer":self.tokenizer_id,"kind":self.kind,"vocab_size":self.vocab_size}
  @classmethod
