@@ -585,6 +585,31 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertFalse(sampler.epoch_stats()["expected_zh_en_target_token_balance"])
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_token_balanced_sampler_distributes_replays_across_minority_blocks(self):
+        class DiverseMinorityDataset:
+            language_labels = ["zh"] * 20 + ["en"]
+            target_token_counts = [100] * 20 + [10000]
+            language_token_contributions = [
+                {"zh": 100.0, "en": 0.0, "other": 0.0}
+                for _ in range(20)
+            ] + [{"zh": 0.0, "en": 10000.0, "other": 0.0}]
+
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            DiverseMinorityDataset(), generator=torch.Generator().manual_seed(919)
+        )
+        indices = list(sampler)
+        replay_counts = {
+            index: count for index, count in __import__("collections").Counter(indices).items()
+            if count > 1
+        }
+        self.assertGreater(len(replay_counts), 10)
+        self.assertLessEqual(max(replay_counts.values()), 9)
+        self.assertGreaterEqual(sampler.epoch_stats()["zh_en_actual_token_contribution_balance_ratio"], 0.95)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_balanced_sampler_uses_realized_tokens_for_extreme_block_lengths(self):
         class UnevenDataset:
             language_labels = ["zh", "zh", "zh", "en"]
