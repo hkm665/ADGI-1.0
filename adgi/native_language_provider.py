@@ -79,6 +79,12 @@ class NativeTransformerLanguageProvider:
         self.model.eval()
         self.model_version = str(model_version)
         self.checkpoint_digest = str(checkpoint_digest)
+        self.tokenizer_fingerprint = getattr(self.tokenizer, "fingerprint", None)
+        self.tokenizer_id = getattr(
+            self.tokenizer,
+            "tokenizer_id",
+            "utf8-byte-v1" if isinstance(self.tokenizer, ByteTokenizer) else None,
+        )
         if prompt_contract_version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
             raise ValueError(f"unsupported checkpoint prompt contract: {prompt_contract_version!r}")
         self.prompt_contract_version = prompt_contract_version
