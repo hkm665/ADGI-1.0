@@ -550,7 +550,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertIn((" " + suffix).encode("utf-8"), actual)
         self.assertNotIn((prefix + " " + suffix).encode("utf-8"), actual)
 
-
+    def test_train_max_phrase_units_bounds_decoded_phrases(self):
         corpus = [
             "模型 根据 上下文 预测 结果",
             "模型 根据 上下文 预测 结果",
