@@ -271,6 +271,29 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             self.assertEqual(len(reopened), 0)
             self.assertEqual(list(root.glob("*.tile")), [])
 
+    def test_delete_recovers_after_payload_unlink_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            area = DiskTileStagingArea(root, base_generation=3, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            area[key] = torch.tensor([4.0, 5.0])
+            payload = root / area._index["tiles"][key]["file"]
+            original_unlink = Path.unlink
+
+            def fail_tile_unlink(path, *args, **kwargs):
+                if path.suffix == ".tile":
+                    raise OSError("injected delete unlink failure")
+                return original_unlink(path, *args, **kwargs)
+
+            with patch.object(Path, "unlink", fail_tile_unlink):
+                with self.assertRaisesRegex(OSError, "injected delete unlink"):
+                    del area[key]
+            self.assertNotIn(key, area)
+            self.assertTrue(payload.exists())
+            reopened = DiskTileStagingArea(root, base_generation=3, max_bytes=100_000)
+            self.assertNotIn(key, reopened)
+            self.assertFalse(payload.exists())
+
     def test_clear_removes_staged_tiles_only_when_called(self):
         with tempfile.TemporaryDirectory() as directory:
             area = DiskTileStagingArea(directory, base_generation=3, max_bytes=100_000)
