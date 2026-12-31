@@ -212,7 +212,13 @@ class CPUShardAdamW(Optimizer):
         if getattr(disk_store, "tile_numel", None) != self.store.tile_size:
             raise ValueError("disk and in-memory shard tile sizes must match")
         metadata = self.shard_checkpoint_metadata()
+        tensor_metadata = {
+            key: {"shape": list(entry["shape"]), "dtype": entry["dtype"],
+                  "numel": entry["numel"]}
+            for key, entry in self.store._entries.items()
+        }
         return disk_store.publish_tiles(
+            tensor_metadata,
             self.iter_shard_checkpoint_tiles(),
             step=max(metadata["steps"], default=0),
             expected_parent=expected_parent,
