@@ -7,11 +7,14 @@ on:
     paths:
       - "adgi/chunked_output_loss.py"
       - "scripts/benchmark_chunked_output_loss.py"
-      - ".github/workflows/chunked-output-loss-benchmark.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: adgi-chunked-output-loss-benchmark-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   benchmark:
