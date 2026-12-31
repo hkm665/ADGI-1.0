@@ -216,5 +216,120 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
         self.assertTrue(torch.equal(captured[0], torch.tensor([3.0, 4.0])))
 
 
+    def test_checkpoint_waits_for_optimizer_step_using_shared_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            cache = self._make_cache(store)
+            key = cache_tile_key("moment_m", 0)
+            step_lock = threading.RLock()
+            step_entered = threading.Event()
+            release_step = threading.Event()
+            publish_started = threading.Event()
+            publish_finished = threading.Event()
+            errors = []
+
+            def optimizer_step():
+                with step_lock:
+                    cache.write(key, torch.tensor([11.0, 12.0]))
+                    step_entered.set()
+                    if not release_step.wait(timeout=5):
+                        errors.append(TimeoutError("test did not release optimizer step"))
+
+            def checkpoint():
+                publish_started.set()
+                try:
+                    publish_cached_tiles(
+                        cache, store, step=2, expected_parent=0, step_lock=step_lock
+                    )
+                except Exception as exc:
+                    errors.append(exc)
+                finally:
+                    publish_finished.set()
+
+            step_thread = threading.Thread(target=optimizer_step)
+            step_thread.start()
+            self.assertTrue(step_entered.wait(timeout=2))
+            publish_thread = threading.Thread(target=checkpoint)
+            publish_thread.start()
+            try:
+                self.assertTrue(publish_started.wait(timeout=2))
+                self.assertFalse(publish_finished.wait(timeout=0.05))
+            finally:
+                release_step.set()
+                step_thread.join(timeout=2)
+                publish_thread.join(timeout=2)
+            self.assertFalse(step_thread.is_alive())
+            self.assertFalse(publish_thread.is_alive())
+            self.assertEqual(errors, [])
+            tensors, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            expected = initial.clone()
+            expected[:2] = torch.tensor([11.0, 12.0])
+            self.assertTrue(torch.equal(tensors["moment_m"], expected))
+
+    def test_optimizer_step_waits_for_checkpoint_using_shared_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            cache = self._make_cache(store)
+            key = cache_tile_key("moment_m", 0)
+            cache.write(key, torch.tensor([21.0, 22.0]))
+            step_lock = threading.RLock()
+            publication_entered = threading.Event()
+            release_publication = threading.Event()
+            step_started = threading.Event()
+            step_finished = threading.Event()
+            errors = []
+
+            def hold_publication(stage):
+                if stage == "after_manifest":
+                    publication_entered.set()
+                    if not release_publication.wait(timeout=5):
+                        raise TimeoutError("test did not release checkpoint publication")
+
+            def checkpoint():
+                try:
+                    publish_cached_tiles(
+                        cache, store, step=2, expected_parent=0,
+                        stage_hook=hold_publication, step_lock=step_lock,
+                    )
+                except Exception as exc:
+                    errors.append(exc)
+
+            def optimizer_step():
+                step_started.set()
+                with step_lock:
+                    cache.write(key, torch.tensor([31.0, 32.0]))
+                step_finished.set()
+
+            publish_thread = threading.Thread(target=checkpoint)
+            publish_thread.start()
+            try:
+                self.assertTrue(publication_entered.wait(timeout=2))
+                step_thread = threading.Thread(target=optimizer_step)
+                step_thread.start()
+                self.assertTrue(step_started.wait(timeout=2))
+                self.assertFalse(step_finished.wait(timeout=0.05))
+            finally:
+                release_publication.set()
+                publish_thread.join(timeout=2)
+            self.assertFalse(publish_thread.is_alive())
+            self.assertTrue(step_finished.wait(timeout=2))
+            step_thread.join(timeout=2)
+            self.assertFalse(step_thread.is_alive())
+            self.assertEqual(errors, [])
+            tensors, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            expected = initial.clone()
+            expected[:2] = torch.tensor([21.0, 22.0])
+            self.assertTrue(torch.equal(tensors["moment_m"], expected))
+            pending = []
+            self.assertTrue(cache.flush_transaction(lambda dirty: pending.append(dirty[key].clone())))
+            self.assertTrue(torch.equal(pending[0], torch.tensor([31.0, 32.0])))
+
+
 if __name__ == "__main__":
     unittest.main()
