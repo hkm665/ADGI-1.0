@@ -540,6 +540,7 @@ class TiledAdamWTests(unittest.TestCase):
         reference_param = torch.nn.Parameter(initial.clone())
         plain_param = torch.nn.Parameter(initial.clone())
         compensated_param = torch.nn.Parameter(initial.clone())
+        first_comp_param = torch.nn.Parameter(initial.clone())
         kwargs = dict(
             lr=2e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01
         )
@@ -550,6 +551,10 @@ class TiledAdamWTests(unittest.TestCase):
         compensated = TiledAdamW(
             [compensated_param], tile_size=64, state_dtype=torch.bfloat16,
             second_moment_error_feedback=True, **kwargs
+        )
+        first_comp = TiledAdamW(
+            [first_comp_param], tile_size=64, state_dtype=torch.bfloat16,
+            first_moment_error_feedback=True, **kwargs
         )
         scales = torch.pow(
             torch.tensor(10.0), torch.linspace(-8.0, 0.0, initial.numel())
@@ -564,6 +569,7 @@ class TiledAdamWTests(unittest.TestCase):
                 (reference_param, reference),
                 (plain_param, plain),
                 (compensated_param, compensated),
+                (first_comp_param, first_comp),
             ):
                 parameter.grad = grad.clone()
                 optimizer.step()
@@ -572,6 +578,7 @@ class TiledAdamWTests(unittest.TestCase):
         ref_state = reference.state[reference_param]
         plain_state = plain.state[plain_param]
         comp_state = compensated.state[compensated_param]
+        first_comp_state = first_comp.state[first_comp_param]
         for label, state in (("plain", plain_state), ("feedback", comp_state)):
             actual = state["exp_avg_sq"].float()
             if label == "feedback":
@@ -614,6 +621,10 @@ class TiledAdamWTests(unittest.TestCase):
         reference_update = reference_param.detach() - initial
         plain_update = plain_param.detach() - initial
         compensated_update = compensated_param.detach() - initial
+        first_comp_update = first_comp_param.detach() - initial
+        first_comp_update_cosine = torch.nn.functional.cosine_similarity(
+            first_comp_update.reshape(1, -1), reference_update.reshape(1, -1)
+        ).item()
         plain_update_cosine = torch.nn.functional.cosine_similarity(
             plain_update.reshape(1, -1), reference_update.reshape(1, -1)
         ).item()
@@ -630,9 +641,14 @@ class TiledAdamWTests(unittest.TestCase):
             f"update_cosine={plain_update_cosine:.8f}"
         )
         print(
-            "Integrated error-feedback parameter trajectory: "
+            "Integrated second-moment feedback parameter trajectory: "
             f"max_abs={(compensated_param-reference_param).abs().max().item():.6g}, "
             f"update_cosine={update_cosine:.8f}"
+        )
+        print(
+            "Integrated first-moment feedback parameter trajectory: "
+            f"max_abs={(first_comp_param-reference_param).abs().max().item():.6g}, "
+            f"update_cosine={first_comp_update_cosine:.8f}"
         )
 
     def test_error_feedback_state_dict_resume_preserves_residual(self):
