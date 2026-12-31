@@ -241,5 +241,36 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
             compact_st_swiglu_residual(residual, x, gate, up, down, hard.float(), hard.float())
 
 
+    def test_direct_probability_vjp_reduces_saved_autograd_tensor_bytes(self):
+        residual, x, gate, up, down, logits, valid, hard, st = self._fixture()
+        _, _, _, probabilities = route_capacity_levels(
+            logits, valid, representation_width=residual.shape[-1]
+        )
+
+        def saved_bytes(call):
+            sizes = []
+            def pack(tensor):
+                sizes.append(tensor.numel() * tensor.element_size())
+                return tensor
+            with torch.autograd.graph.saved_tensors_hooks(pack, lambda tensor: tensor):
+                output = call()
+            return sum(sizes), output
+
+        coordinate_bytes, coordinate_output = saved_bytes(
+            lambda: compact_st_swiglu_residual(residual, x, gate, up, down, hard, st)
+        )
+        direct_bytes, direct_output = saved_bytes(
+            lambda: compact_router_st_swiglu_residual(
+                residual, x, gate, up, down, hard, probabilities
+            )
+        )
+        torch.testing.assert_close(coordinate_output, direct_output, rtol=1e-10, atol=1e-10)
+        expected_reduction = residual.numel() * (
+            residual.element_size() + st.element_size()
+        )
+        self.assertEqual(coordinate_bytes - direct_bytes, expected_reduction)
+        self.assertGreater(direct_bytes, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
