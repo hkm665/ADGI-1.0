@@ -13,6 +13,7 @@ from adgi.native_language_provider import (
     NativeTransformerLanguageProvider,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_training import save_native_checkpoint
 from adgi.nlp_system import NLPSystem
 
@@ -80,6 +81,21 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
             checkpoint_digest="a" * 64,
         )
 
+    def test_direct_provider_construction_rejects_tokenizer_model_vocab_mismatch(self):
+        model = FakeNativeModel(valid_frame())
+        tokenizer = ByteBPETokenizer.train(["vocabulary growth vocabulary growth"] * 4)
+        self.assertGreater(tokenizer.vocab_size, model.config.vocab_size)
+        with self.assertRaisesRegex(NativeLanguageProviderError, "does not match"):
+            NativeTransformerLanguageProvider(model, tokenizer=tokenizer)
+
+    def test_direct_provider_construction_requires_tokenizer_vocab_contract(self):
+        class TokenizerWithoutVocab:
+            def encode(self, text, *, add_bos=True, add_eos=False):
+                return ByteTokenizer().encode(text, add_bos=add_bos, add_eos=add_eos)
+            def decode(self, ids, *, errors="replace"):
+                return ByteTokenizer().decode(ids, errors=errors)
+        with self.assertRaisesRegex(NativeLanguageProviderError, "declare an integer vocab_size"):
+            NativeTransformerLanguageProvider(FakeNativeModel(valid_frame()), tokenizer=TokenizerWithoutVocab())
     def test_lcsi_provider_encodes_only_typed_non_authoritative_state(self):
         model = FakeLCSINativeModel(valid_frame(), max_seq_len=4096)
         provider = NativeTransformerLanguageProvider(
