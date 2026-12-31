@@ -9,6 +9,9 @@ from experiments.adgi_model_output.train_native_code_lm_streaming import train_s
 from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
 from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
 class NativeStreamingTrainerTests(unittest.TestCase):
+    def test_streaming_natural_language_training_defaults_to_twelve_layers(self):
+        self.assertEqual(streaming_module._train_streaming_pinned.__kwdefaults__["n_layers"], 12)
+
     def test_atomic_byte_write_preserves_exact_source_bytes(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "test_evidence.jsonl"
