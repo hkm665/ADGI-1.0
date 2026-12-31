@@ -436,3 +436,25 @@ The first follow-up workflow exposed three test/implementation mismatches: (1) a
 **Correctness gate passed:** [cloud workflow Run 52971959822](https://github.com/hkm665/ADGI-1.0/actions/runs/52971959822), exact tested HEAD `0bcb5b392a79f39796d6021af5aa622cf41612e5`, success; compile, all profiling/comparison stages, and **173 tests passed**. The 12 matched-vocabulary JSON records were downloaded and parsed from artifact `18331224414`; full-mining artifact `18332816322`; sparse/adversarial artifact `18332751805`; extension-cost artifact `18331893228`; memory artifact `18332882407`.
 
 **Updated decision:** the compression direction is consistent across these constructed seed variants, but the fixture seeds are not independent evidence and fitting cost remains prohibitive. BAPL stays research-only. Do not promote, fit OASST1, or integrate into default training. The next research gate is to broaden held-out data with genuinely independent distributions and reduce candidate-scoring cost substantially. No OASST1 fitting, model training, sampler modification, or weight update was performed; production eligibility remains `NOT_APPROVED`.
+
+
+### Sparse-document and adversarial scaling profile (2026-12-31)
+
+The final green cloud workflow also ran separate sparse and adversarial profiles. Artifacts from [Run 52971738452](https://github.com/hkm665/ADGI-1.0/actions/runs/52971738452): sparse/adversarial scale profile ID `18331229741`; full-mining profile ID `18332667713`. Both archives were downloaded and all JSON records parsed.
+
+**Sparse 4,096-item case:** 1,024 documents, only two containing the repeated phrase. The miner completed in 0.406 s using 530,043 deterministic work units. It performed 20 exact candidate evaluations, re-encoded 40 document instances total, and touched at most 2 documents for any candidate; only 920 UTF-8 document bytes were re-encoded. Peak tracemalloc was 4.77 MB and process peak RSS 42.9 MB. This is direct evidence that the affected-document index avoids rescanning all 1,024 documents for every candidate on this constructed sparse fixture.
+
+**Larger sparse scaling cases:**
+
+| Scenario | Documents | Lexical spans | Work units | Elapsed | Peak RSS | Result |
+|---|---:|---:|---:|---:|---:|---|
+| sparse-repetitive | 128 | 896 | 83,834 | 0.073 s | 33.2 MB | 1 phrase |
+| sparse-repetitive | 512 | 3,584 | 347,610 | 0.293 s | 37.2 MB | 1 phrase |
+| sparse-repetitive | 2,048 | 14,336 | 1,446,746 | 1.202 s | 54.6 MB | 1 phrase |
+| sparse-unique | 2,048 | 14,336 | 792,597 | 0.816 s | 54.6 MB | 0 phrases |
+| overlap-adversarial | 1 | 511 | 1,942,477 | 2.957 s | 34.1 MB | 1 phrase |
+| nested-prefix-adversarial | 512 | 512 | 412,160 | 0.805 s | 33.5 MB | 0 phrases |
+
+**Shared-prefix adversarial stop:** the separate 4,096-item, four-document shared-prefix fixture reached its explicit 10,000,000 work-unit profile cap at 10,015,150 units in 9.407 s; tracemalloc peak 10.52 MB and process peak RSS 59.1 MB. This is an intentional resource-gate result captured as structured JSON, not a green claim of completion. It shows that dense/repeated prefix candidate sets remain a worst-case cost risk even though sparse multi-document inputs scale well. The 10,000,000 cap applies only to this adversarial profile; the normal miner default remains 250,000 work units and was not raised.
+
+These synthetic profiles do not establish OASST1-scale feasibility. They isolate a useful distinction: many documents with sparse repeated phrases are handled efficiently, while concentrated shared-prefix candidate spaces can still hit a deterministic work guard. Before any real corpus fit, further work is required on candidate generation complexity and realistic distribution benchmarks. No OASST1 fit, held-out comparison, model training, sampler change, or weight update occurred; production eligibility remains `NOT_APPROVED`.
