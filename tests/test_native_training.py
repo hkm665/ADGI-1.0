@@ -2322,6 +2322,27 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertLessEqual(record["grad_norm_post_clip"], 1.00001)
         self.assertGreaterEqual(record["sampled_relative_update"], 0.0)
 
+    def test_update_telemetry_trace_is_bounded_but_summary_covers_all_updates(self):
+        model = build_model(self.config())
+        result = train_native_transformer(
+            model,
+            self.batches(),
+            config=NativeTrainingConfig(
+                epochs=1, track_update_telemetry=True,
+                update_telemetry_max_records=1, seed=312,
+            ),
+        )
+        record = result["history"][0]
+        self.assertEqual(len(record["update_telemetry"]), 1)
+        summary = record["update_telemetry_summary"]
+        self.assertEqual(summary["update_count"], 2)
+        self.assertTrue(summary["trace_records_truncated"])
+        self.assertEqual(summary["trace_record_limit"], 1)
+        self.assertGreater(summary["total_effective_target_tokens"], 0)
+        token_stats = summary["metrics"]["effective_target_tokens"]
+        self.assertGreaterEqual(token_stats["max"], token_stats["min"])
+        self.assertGreater(token_stats["mean"], 0.0)
+
     def test_update_telemetry_is_opt_in(self):
         model = build_model(self.config())
         result = train_native_transformer(
