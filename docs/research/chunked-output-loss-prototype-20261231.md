@@ -1126,3 +1126,8 @@ The follow-up cloud run `52962877292` passed all 64 tests with the expanded traj
 - compensated parameter update vector: cosine 0.99421287 versus FP32 AdamW; parameter max absolute deviation 0.00820055.
 
 This exposes the remaining gap: the second-moment state is now extremely close, but the full parameter-update direction is not equally close. The first moment remains quantized BF16 and is a plausible contributor, but the current measurements do not prove it is the sole cause. The next test will compare the plain-BF16 and compensated parameter trajectories side by side, rather than assuming that second-moment correction automatically yields FP32-like parameters.
+
+
+The 65-test cloud run `52963062382` passed. It showed that the parameter-update cosine for ordinary BF16 state was 0.99474680, while second-moment error feedback was 0.99421287; both had the same reported maximum parameter deviation (0.00820055). Thus the large second-moment state error was dramatically reduced, but this did not improve the aggregate parameter-update cosine in this test. The BF16 first-moment state still had 0.38369% relative L2 error.
+
+To avoid assuming which moment dominates parameter divergence, the next ablation adds first-moment residual feedback as a separate opt-in mode and compares first-only versus second-only feedback under the same 5,000-step schedule. Checkpoint tests now exercise restoration of both residual buffers. This remains an isolated numerical experiment; it does not change the default optimizer mode.
