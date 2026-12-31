@@ -93,7 +93,10 @@ def _publish_cached_tiles_impl(
         consumed = set()
 
         def merged_tiles():
-            for record in store.iter_current_tiles():
+            # publish_tiles holds the store's exclusive publication lock
+            # while consuming this stream. Use its lock-protected internal
+            # reader to avoid recursively acquiring a shared flock here.
+            for record in store._iter_current_tiles_unlocked():
                 key = cache_tile_key(record["key"], record["start"])
                 if key in resident:
                     tensor = resident[key]
