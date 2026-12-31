@@ -114,3 +114,14 @@ In these two cases, grouped direct VJP was respectively 48.9% and 83.7% faster t
 For float32, the router-mask-gradient boundary shrinks from R elements per position to three probability-gradient elements per position: at R=128, 512 bytes to 12 bytes per position (97.66% fewer returned gradient elements). This is a structural intermediate-size reduction, not a measured peak-memory reduction; the full FFN-input gradient may still be materialized when requested.
 
 **Current conclusion:** retain the grouped direct-probability VJP as the more promising correctness/reference implementation than the Python per-position compact variant, but do not integrate it. Dense kernels still win in these CPU cases. Next require target-GPU profiling, peak-memory measurement, and fused-kernel comparison before judging practical value.
+
+
+## 8. Repeat cloud run after validation hardening
+
+A repeat exact-head run on `0d6328c4c013beeacd8c166dc8f5d6846a96b43f`, Push/PR run [52961850106](https://github.com/hkm665/ADGI-1.0/actions/runs/52961850106), also passed compile and **81/81 focused tests**. Both benchmark sizes completed.
+
+Repeat forward+backward medians:
+- `B=2,T=8,R=64,H=128`: coordinate VJP 1.959 ms; grouped probability VJP 1.025 ms; dense ST 0.475 ms.
+- `B=2,T=32,R=128,H=256`: coordinate VJP 9.917 ms; grouped probability VJP 1.732 ms; dense ST 1.006 ms.
+
+The ratios vary materially from the immediately preceding runner result, indicating runner load / CPU timing noise. Across both runs, grouped probability VJP is consistently faster than the Python per-position coordinate-VJP reference, while dense ST remains faster than both compact reference paths on CPU. Do not treat the observed ratios as stable performance factors. The structural mask-gradient buffer reduction is deterministic by shape, but peak memory is still unmeasured.
