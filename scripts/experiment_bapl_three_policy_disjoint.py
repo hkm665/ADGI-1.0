@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Three-policy synthetic BAPL study with strictly separated data roles.
 
+Candidate mining uses fixed-size samples from disjoint train/scoring roles.
+
 The corpus is synthetic and the model is a tiny diagnostic Transformer. This
 script is a mechanism probe, not a natural-language performance claim.
 """
