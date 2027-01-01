@@ -29,6 +29,9 @@ class LocalTransformerCoadaptationTests(unittest.TestCase):
             self.assertTrue(arm["old_embedding_optimizer_moments_preserved"])
             self.assertTrue(arm["new_embedding_moments_zero_at_resize"])
             self.assertEqual(arm["adaptation_steps"],1)
+            self.assertEqual(arm["old_vocab_validation_before"]["target_positions"],arm["old_vocab_validation_after"]["target_positions"])
+            self.assertGreater(arm["old_vocab_validation_before"]["old_vocab_only_bits_per_byte"],0)
+            self.assertGreater(arm["old_vocab_validation_after"]["old_vocab_only_bits_per_byte"],0)
             self.assertTrue(all(arm["module_update_l2"].get(n,0)>0 for n in arm["module_update_l2"]))
 
 if __name__=="__main__": unittest.main()
