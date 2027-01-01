@@ -27,6 +27,7 @@ from scripts.bapl_synthetic_partitions import build_synthetic_bapl_partitions
 from scripts.experiment_bapl_candidate_utility import (
     _candidate_frequency_pool,
     _child_tokenizer,
+    _length_matched_control,
 )
 from scripts.experiment_bapl_post_growth_embedding_ablation import _batch, _evaluate
 
@@ -46,30 +47,23 @@ def _exact_compression_gain(base, texts, phrase):
     }
 
 
-def _rank_policies(records, count):
+def _rank_policies(records, compression_phrases, control_phrases, count):
     usable = [row for row in records if row["predictive_nll_nats_per_byte"] is not None]
-    if len(usable) < count:
-        raise RuntimeError(
-            f"only {len(usable)} candidates have aligned predictive scores; need {count}"
-        )
-    compression_order = sorted(
-        usable, key=lambda row: (-row["net_serialized_bytes_saved"], row["phrase"])
-    )
-    predictive_order = sorted(
-        usable, key=lambda row: (row["predictive_nll_nats_per_byte"], row["phrase"])
-    )
+    by_phrase = {row["phrase"]: row for row in usable}
+    compression = [phrase.decode("utf-8") for phrase in compression_phrases]
+    control = [phrase.decode("utf-8") for phrase in control_phrases]
+    if len(compression) != count or len(control) != count:
+        raise RuntimeError("compression and matched-control policies must have equal requested size")
+    if any(phrase not in by_phrase for phrase in compression + control):
+        raise RuntimeError("every fixed-policy candidate must have a valid predictive score")
+    compression_order = sorted(usable, key=lambda row: (-row["net_serialized_bytes_saved"], row["phrase"]))
+    predictive_order = sorted(usable, key=lambda row: (row["predictive_nll_nats_per_byte"], row["phrase"]))
     compression_rank = {row["phrase"]: i for i, row in enumerate(compression_order)}
     predictive_rank = {row["phrase"]: i for i, row in enumerate(predictive_order)}
-    hybrid_order = sorted(
-        usable,
-        key=lambda row: (
-            compression_rank[row["phrase"]] + predictive_rank[row["phrase"]],
-            row["phrase"],
-        ),
-    )
+    hybrid_order = sorted(usable, key=lambda row: (compression_rank[row["phrase"]] + predictive_rank[row["phrase"]], row["phrase"]))
     return {
-        "compression-only": [row["phrase"] for row in compression_order[:count]],
-        "predictive-only": [row["phrase"] for row in predictive_order[:count]],
+        "compression-only": compression,
+        "length-frequency-matched-control": control,
         "hybrid-rank-sum": [row["phrase"] for row in hybrid_order[:count]],
     }
 
@@ -207,7 +201,8 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
         (phrase for phrase, count in frequency_pool.items() if count >= 2),
         key=lambda phrase: (-frequency_pool[phrase], phrase),
     )
-    candidate_phrases = list(dict.fromkeys(compression_phrases + ranked_pool))[:candidate_pool_size]
+    control_phrases = _length_matched_control(compression_phrases, frequency_pool, seed)
+    candidate_phrases = list(dict.fromkeys(compression_phrases + list(control_phrases) + ranked_pool))[:candidate_pool_size]
     if len(candidate_phrases) < new_tokens:
         raise RuntimeError("candidate pool is too small for three-policy comparison")
 
@@ -228,7 +223,7 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
             "skipped_unaligned_occurrences": predictive["skipped_unaligned_occurrences"],
             "scoring_model_input_positions": predictive["model_input_positions"],
         })
-    policies = _rank_policies(candidate_records, new_tokens)
+    policies = _rank_policies(candidate_records, compression_phrases, control_phrases, new_tokens)
     arms = [
         _adapt_policy(
             name, phrases, base, config, base_state, optimizer_state,
@@ -267,7 +262,8 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
             "synthetic compositional text only; not evidence of natural-language capability",
             "two-layer diagnostic Transformer; no claim about the 12-16 layer baseline",
             "candidate mining and predictive scoring use deterministic 64-document samples from the designated scoring partition",
-            "policy candidate sets are not matched by phrase length or semantic content",
+            "matched-control arm matches exact phrase byte-length multiset and nearest occurrence frequencies, not semantic value",
+            "hybrid arm is selected by the sum of compression-gain and low-NLL ranks",
             "adaptation compute and token exposure can differ across policies",
         ],
     }
