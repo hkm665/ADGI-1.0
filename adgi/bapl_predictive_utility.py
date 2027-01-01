@@ -9,11 +9,7 @@ import torch.nn.functional as F
 
 
 def token_byte_boundaries(tokenizer, text: str) -> tuple[list[int], dict[int, int]]:
-    """Return exact UTF-8 byte offsets at greedy-token boundaries.
-
-    Byte-fallback IDs are accumulated as raw bytes; decoding each fallback
-    token independently is invalid for multibyte UTF-8 characters.
-    """
+    """Return exact UTF-8 byte offsets at greedy-token boundaries."""
     if not isinstance(text, str):
         raise TypeError("text must be str")
     token_ids = tokenizer.encode(text, add_bos=False, add_eos=False)
@@ -37,15 +33,7 @@ def token_byte_boundaries(tokenizer, text: str) -> tuple[list[int], dict[int, in
     return token_ids, boundaries
 
 
-def candidate_occurrence_spans(
-    tokenizer, text: str, phrase: bytes
-) -> tuple[list[tuple[int, int, int, int]], int]:
-    """Return exact (byte_start, byte_end, token_start, token_end) occurrences."""
-    if not isinstance(phrase, bytes) or not phrase:
-        raise ValueError("phrase must be non-empty bytes")
-    phrase.decode("utf-8", errors="strict")
-    token_ids, boundaries = token_byte_boundaries(tokenizer, text)
-    raw = text.encode("utf-8")
+def _occurrence_spans(raw: bytes, phrase: bytes, boundaries: dict[int, int]):
     spans = []
     skipped = 0
     offset = 0
@@ -62,6 +50,17 @@ def candidate_occurrence_spans(
     return spans, skipped
 
 
+def candidate_occurrence_spans(
+    tokenizer, text: str, phrase: bytes
+) -> tuple[list[tuple[int, int, int, int]], int]:
+    """Return exact (byte_start, byte_end, token_start, token_end) occurrences."""
+    if not isinstance(phrase, bytes) or not phrase:
+        raise ValueError("phrase must be non-empty bytes")
+    phrase.decode("utf-8", errors="strict")
+    _, boundaries = token_byte_boundaries(tokenizer, text)
+    return _occurrence_spans(text.encode("utf-8"), phrase, boundaries)
+
+
 def score_candidate_continuations(
     model,
     tokenizer,
@@ -70,10 +69,22 @@ def score_candidate_continuations(
     *,
     device: str | torch.device = "cpu",
 ) -> dict:
-    """Score candidate continuation NLL with one frozen-model pass per document."""
+    """Score candidate continuation NLL; reject device/context mismatches."""
     if not texts:
         raise ValueError("texts must be non-empty")
-    model_device = torch.device(device)
+    if not isinstance(phrase, bytes) or not phrase:
+        raise ValueError("phrase must be non-empty bytes")
+    phrase.decode("utf-8", errors="strict")
+    requested_device = torch.device(device)
+    try:
+        model_device = next(model.parameters()).device
+    except StopIteration:
+        raise ValueError("model must have at least one parameter")
+    if requested_device != model_device:
+        raise ValueError(
+            f"requested scoring device {requested_device} does not match model device {model_device}"
+        )
+    max_seq_len = getattr(getattr(model, "config", None), "max_seq_len", None)
     was_training = model.training
     model.eval()
     nll_per_byte: list[float] = []
@@ -81,12 +92,17 @@ def score_candidate_continuations(
     try:
         with torch.no_grad():
             for text in texts:
-                token_ids, _ = token_byte_boundaries(tokenizer, text)
-                spans, skipped = candidate_occurrence_spans(tokenizer, text, phrase)
+                token_ids, boundaries = token_byte_boundaries(tokenizer, text)
+                spans, skipped = _occurrence_spans(text.encode("utf-8"), phrase, boundaries)
                 skipped_occurrences += skipped
                 if not spans:
                     continue
                 ids = [tokenizer.BOS, *token_ids]
+                if max_seq_len is not None and len(ids) > max_seq_len:
+                    raise ValueError(
+                        f"document requires {len(ids)} model positions, exceeding max_seq_len={max_seq_len}; "
+                        "explicit chunking with preserved candidate context is required"
+                    )
                 input_tensor = torch.tensor([ids], dtype=torch.long, device=model_device)
                 output = model(input_tensor, compute_logits=True)
                 log_probs = F.log_softmax(output["logits"][0].float(), dim=-1)
