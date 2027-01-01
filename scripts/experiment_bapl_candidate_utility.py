@@ -111,6 +111,7 @@ def _adapt_arm(name, phrases, base_tokenizer, base_state, optimizer_state,
     assert torch.count_nonzero(state["exp_avg"][old_vocab:]).item() == 0
     assert torch.count_nonzero(state["exp_avg_sq"][old_vocab:]).item() == 0
 
+    pre_adapt_new_rows = parameter[old_vocab:].detach().clone()
     ids, mask, labels = _batch(tokenizer, growth, device)
     raw_bytes = sum(len(text.encode("utf-8")) for text in growth)
     gradient_norms = []
@@ -134,8 +135,7 @@ def _adapt_arm(name, phrases, base_tokenizer, base_state, optimizer_state,
         "continuation_seconds": round(elapsed, 6),
         "heldout": _evaluate(model, tokenizer, validation, device),
         "new_embedding_update_l2": float(
-            (parameter[old_vocab:].detach() -
-             model.token_embedding.weight[old_vocab:].detach() * 0).norm().item()
+            (parameter[old_vocab:].detach() - pre_adapt_new_rows).norm().item()
         ),
         "mean_new_embedding_gradient_norm": sum(gradient_norms) / len(gradient_norms),
         "old_embedding_prefix_preserved": True,
