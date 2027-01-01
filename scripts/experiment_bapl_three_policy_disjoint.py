@@ -106,6 +106,7 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
     tokenizer = _child_tokenizer(base, tuple(phrase.encode("utf-8") for phrase in phrases))
     model.resize_token_embeddings(tokenizer.vocab_size, optimizer=optimizer)
     parameter = model.token_embedding.weight
+    initial_new_rows = parameter[old_vocab:].detach().clone()
     migrated = optimizer.state[parameter]
     if not torch.equal(parameter[:old_vocab].detach(), old_rows):
         raise AssertionError("old embedding rows changed during expansion")
@@ -143,8 +144,8 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         "adaptation_seconds": round(elapsed, 6),
         "heldout": heldout,
         "new_embedding_update_l2": float(
-            (parameter[old_vocab:].detach() - old_rows.new_tensor(parameter[old_vocab:].detach())).norm().item()
-        ) if False else None,
+            (parameter[old_vocab:].detach() - initial_new_rows).norm().item()
+        ),
         "mean_new_embedding_gradient_norm": sum(gradient_norms) / len(gradient_norms),
         "old_embedding_prefix_preserved": True,
         "optimizer_prefix_preserved": True,
