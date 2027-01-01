@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "adgi/native_code_*.py"
+      - "adgi/experimental_unicode_composition.py"
       - "adgi/compact_symbol_codec.py"
       - "adgi/natural_language_codec.py"
       - "adgi/streaming_jsonl.py"
@@ -20,6 +21,7 @@ on:
       - "tests/test_compact_symbol_benchmark.py"
       - "tests/test_sequence_length_benchmark.py"
       - "tests/test_native_code_transformer.py"
+      - "tests/test_experimental_unicode_composition.py"
       - "tests/test_paired_unicode_conditioning_ablation.py"
       - "tests/test_natural_language_model_interface.py"
       - "tests/test_context_prototype_evaluation.py"
