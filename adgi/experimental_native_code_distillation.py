@@ -26,7 +26,11 @@ def _categorical_kl(teacher_logits, student_logits, temperature):
     teacher_logp = F.log_softmax(teacher_logits / temperature, dim=-1)
     student_logp = F.log_softmax(student_logits / temperature, dim=-1)
     teacher_p = teacher_logp.exp()
-    return (teacher_p * (teacher_logp - student_logp)).sum(dim=-1) * (temperature ** 2)
+    # Both distributions may assign -inf to structurally impossible classes
+    # (PAD, inactive dictionary rows). Avoid the undefined 0 * (-inf - -inf).
+    support = teacher_p > 0
+    safe_delta = torch.where(support, teacher_logp - student_logp, torch.zeros_like(teacher_logp))
+    return (teacher_p * safe_delta).sum(dim=-1) * (temperature ** 2)
 
 
 def _masked_dictionary_logits(objective, hidden):
@@ -116,12 +120,14 @@ def native_code_chain_rule_distillation_kl(
     ts[:, PAD_CODE] = float("-inf")
     special_kl = _categorical_kl(ts, ss, t)
 
-    if student_objective.dictionary_size:
+    if student_objective.dictionary_size and bool(student_objective.active_dictionary_mask.any().item()):
         sd = _masked_dictionary_logits(student_objective, hs)
         with torch.no_grad():
             td = _masked_dictionary_logits(teacher_objective, ht).detach()
         dictionary_kl = _categorical_kl(td, sd, t)
     else:
+        # The dictionary branch has zero mass in kind when no row is active;
+        # its conditional distribution is undefined and must not be evaluated.
         dictionary_kl = hs.new_zeros(hs.shape[0])
 
     # Unicode conditional chain: high is exact; middle and low are sampled
@@ -146,9 +152,17 @@ def native_code_chain_rule_distillation_kl(
         shc = hs_rep.new_zeros(hs_rep.shape)
         thc = ht_rep.new_zeros(ht_rep.shape)
 
-    smid = student_objective.middle(hs_rep + shc)
+    smid = student_objective.middle(hs_rep + shc).clone()
     with torch.no_grad():
-        tmid = teacher_objective.middle(ht_rep + thc).detach()
+        tmid = teacher_objective.middle(ht_rep + thc).detach().clone()
+    # Match ADGIJointCodeObjective's validity constraint: UTF-16 surrogate
+    # blocks are impossible only when the sampled high field is plane zero.
+    invalid_mid = torch.zeros_like(smid, dtype=torch.bool)
+    invalid_mid[:, 0xD8:0xE0] = True
+    invalid_mid &= sampled_high.eq(0).unsqueeze(-1)
+    smid = smid.masked_fill(invalid_mid, float("-inf"))
+    tmid = tmid.masked_fill(invalid_mid, float("-inf"))
+    with torch.no_grad():
         p_mid = F.softmax(tmid / t, dim=-1)
         mid_samples = torch.multinomial(p_mid, 1, replacement=True).squeeze(-1)
     mid_kl = _categorical_kl(tmid, smid, t).reshape(n, prefix_samples).mean(dim=1)
