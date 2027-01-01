@@ -163,8 +163,12 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
     adaptation_texts = partitions.adaptation
     heldout_texts = partitions.heldout
 
+    # Mining uses deterministic samples from the designated data roles;
+    # model pretraining and final evaluation retain their full partitions.
+    tokenizer_train_texts = train_texts[:64]
+    candidate_scoring_texts = scoring_texts[:64]
     base = BoundaryAwarePhraseTokenizer.train(
-        train_texts, max_mining_work=5_000_000,
+        tokenizer_train_texts, max_mining_work=5_000_000,
         max_new_tokens=8, max_phrase_units=2,
     )
     config = NativeTransformerConfig(
@@ -182,14 +186,14 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
     optimizer_state = copy.deepcopy(optimizer.state_dict())
 
     compression_child = base.extend(
-        scoring_texts, max_mining_work=5_000_000,
+        candidate_scoring_texts, max_mining_work=5_000_000,
         max_new_tokens=new_tokens, max_phrase_units=4,
     )
     compression_phrases = list(compression_child.phrases[len(base.phrases):])
     if len(compression_phrases) != new_tokens:
         raise RuntimeError("compression policy did not produce requested number of phrases")
 
-    frequency_pool = _candidate_frequency_pool(base, scoring_texts, max_units=4)
+    frequency_pool = _candidate_frequency_pool(base, candidate_scoring_texts, max_units=4)
     ranked_pool = sorted(
         (phrase for phrase, count in frequency_pool.items() if count >= 2),
         key=lambda phrase: (-frequency_pool[phrase], phrase),
@@ -201,9 +205,9 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
     candidate_records = []
     model.eval()
     for phrase in candidate_phrases:
-        compression = _exact_compression_gain(base, scoring_texts, phrase)
+        compression = _exact_compression_gain(base, candidate_scoring_texts, phrase)
         predictive = score_candidate_continuations(
-            model, base, scoring_texts, phrase, device=device
+            model, base, candidate_scoring_texts, phrase, device=device
         )
         candidate_records.append({
             "phrase": phrase.decode("utf-8"),
@@ -231,7 +235,10 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
         "pretrained_weights_used": False,
         "data_roles": {
             "base_model_training_documents": len(train_texts),
-            "candidate_mining_and_scoring_documents": len(scoring_texts),
+            "candidate_mining_and_scoring_partition_documents": len(scoring_texts),
+            "candidate_mining_and_scoring_sample_documents": len(candidate_scoring_texts),
+            "tokenizer_training_partition_documents": len(train_texts),
+            "tokenizer_training_sample_documents": len(tokenizer_train_texts),
             "embedding_adaptation_documents": len(adaptation_texts),
             "final_heldout_documents": len(heldout_texts),
             "document_sets_pairwise_disjoint": True,
@@ -250,7 +257,7 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
         "limitations": [
             "synthetic compositional text only; not evidence of natural-language capability",
             "two-layer diagnostic Transformer; no claim about the 12-16 layer baseline",
-            "candidate mining and predictive scoring share the designated scoring partition",
+            "candidate mining and predictive scoring use deterministic 64-document samples from the designated scoring partition",
             "policy candidate sets are not matched by phrase length or semantic content",
             "adaptation compute and token exposure can differ across policies",
         ],
