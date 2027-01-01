@@ -26,7 +26,7 @@ class CandidateMeasurement:
 @dataclass(frozen=True)
 class DimensionExecutionPlan:
     logical_windows: int
-    max_feasible_parallel_windows: int
+    largest_tested_feasible_parallel_windows: int
     selected_parallel_windows: int
     chunks: int
     estimated_windows_per_second: float
@@ -131,7 +131,10 @@ def autotune_dimension_windows(
                     feasible = False
                     error = "incremental peak allocation exceeds reserved free-memory budget"
         except Exception as exc:
-            is_oom = cuda_active and isinstance(exc, torch.cuda.OutOfMemoryError)
+            is_oom = cuda_active and (
+                isinstance(exc, torch.cuda.OutOfMemoryError)
+                or (isinstance(exc, RuntimeError) and "out of memory" in str(exc).lower())
+            )
             if not is_oom:
                 raise
             feasible = False
@@ -157,7 +160,7 @@ def autotune_dimension_windows(
     selected = min(best.parallel_windows, logical_windows)
     return DimensionExecutionPlan(
         logical_windows=logical_windows,
-        max_feasible_parallel_windows=max_feasible,
+        largest_tested_feasible_parallel_windows=max_feasible,
         selected_parallel_windows=selected,
         chunks=(logical_windows + selected - 1) // selected,
         estimated_windows_per_second=best.windows_per_second,
