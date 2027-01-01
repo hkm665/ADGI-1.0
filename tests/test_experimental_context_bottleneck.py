@@ -64,6 +64,57 @@ class LearnedContextBottleneckTests(unittest.TestCase):
         second = restored(states)
         self.assertTrue(torch.equal(first, second))
 
+    def test_recursive_updates_keep_a_fixed_memory_shape(self):
+        memory = torch.randn(2, 3, 16)
+        with torch.no_grad():
+            for _ in range(4):
+                new_context = torch.randn(2, 5, 16)
+                memory = self.module.update_memory(memory, new_context)
+                self.assertEqual(tuple(memory.shape), (2, 3, 16))
+                self.assertTrue(torch.isfinite(memory).all())
+
+    def test_recursive_update_respects_new_context_mask(self):
+        memory = torch.randn(1, 3, 16)
+        new_context = torch.randn(1, 4, 16)
+        changed = new_context.clone()
+        mask = torch.tensor([[True, True, False, False]])
+        changed[:, 2:] = torch.randn_like(changed[:, 2:]) * 1000
+        with torch.no_grad():
+            first = self.module.update_memory(memory, new_context, valid_mask=mask)
+            second = self.module.update_memory(memory, changed, valid_mask=mask)
+        self.assertTrue(torch.allclose(first, second, atol=1e-6, rtol=1e-6))
+
+    def test_recursive_update_keeps_batch_rows_independent(self):
+        memory = torch.randn(2, 3, 16)
+        context = torch.randn(2, 4, 16)
+        changed = context.clone()
+        changed[1] = torch.randn_like(changed[1]) * 100
+        with torch.no_grad():
+            first = self.module.update_memory(memory, context)
+            second = self.module.update_memory(memory, changed)
+        self.assertTrue(torch.allclose(first[0], second[0], atol=1e-6, rtol=1e-6))
+        self.assertFalse(torch.allclose(first[1], second[1]))
+
+    def test_recursive_update_gradients_reach_old_and_new_state(self):
+        memory = torch.randn(2, 3, 16, requires_grad=True)
+        context = torch.randn(2, 4, 16, requires_grad=True)
+        updated = self.module.update_memory(memory, context)
+        updated.square().mean().backward()
+        self.assertIsNotNone(memory.grad)
+        self.assertGreater(memory.grad.abs().sum().item(), 0.0)
+        self.assertIsNotNone(context.grad)
+        self.assertGreater(context.grad.abs().sum().item(), 0.0)
+
+    def test_recursive_update_rejects_incompatible_state(self):
+        memory = torch.randn(2, 4, 16)
+        context = torch.randn(2, 4, 16)
+        with self.assertRaisesRegex(ValueError, "slot count"):
+            self.module.update_memory(memory, context)
+        with self.assertRaisesRegex(ValueError, "batch sizes"):
+            self.module.update_memory(torch.randn(1, 3, 16), context)
+        with self.assertRaisesRegex(ValueError, "non-empty"):
+            self.module.update_memory(memory[:, :3], torch.empty(2, 0, 16))
+
     def test_rejects_invalid_masks_and_empty_context_rows(self):
         states = torch.randn(2, 5, 16)
         with self.assertRaisesRegex(TypeError, "boolean tensor"):
