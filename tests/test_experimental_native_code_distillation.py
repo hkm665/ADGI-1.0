@@ -50,6 +50,17 @@ class NativeCodeDistillationTests(unittest.TestCase):
         )
         self.assertEqual(int(result["valid_positions"]), 2)
 
+    def test_empty_dictionary_branch_remains_finite(self):
+        student, teacher = self._pair()
+        student.set_active_dictionary_codes([])
+        teacher.set_active_dictionary_codes([])
+        hidden = torch.randn(2, 3, 16)
+        result = native_code_chain_rule_distillation_kl(
+            student, teacher, hidden, hidden, prefix_samples=8
+        )
+        self.assertTrue(torch.isfinite(result["total"]))
+        self.assertAlmostEqual(float(result["total"].detach()), 0.0, places=6)
+
     def test_dictionary_activation_mismatch_is_rejected(self):
         student, teacher = self._pair()
         student.set_active_dictionary_codes([])
