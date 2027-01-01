@@ -1,8 +1,8 @@
 """Research-only interaction-aware composition for factorized Unicode codes.
 
-This module is deliberately not wired into the default ADGI model. It tests
-whether pairwise and joint three-field interactions add useful representational
-capacity beyond the current additive high + middle + low embedding.
+This module is deliberately not wired into the default ADGI model. It supports
+parameter-inventory-matched ablations so interaction gains can be separated
+from gains caused merely by allocating more parameters.
 """
 from __future__ import annotations
 
@@ -27,19 +27,30 @@ if torch is not None:
     class InteractionAwareUnicodeEmbedding(nn.Module):
         """Compose Unicode 5/8/8 fields with bounded-rank interactions.
 
-        The additive path exactly mirrors FixedWidthCodeEmbedding's Unicode
-        fallback. Three pairwise products and one joint triple product are
-        projected back as residuals. Rank bounds the interaction capacity;
-        no dense Unicode table or Cartesian pair/triple table is allocated.
+        Modes retain the same parameter inventory:
+        - full: pairwise and joint triple interactions;
+        - pairwise_only: pairwise interactions, triple branch disabled;
+        - additive_control: additive baseline, interaction parameters retained;
+        - shuffled_control: independently permute field factors across token
+          positions before composing interactions, breaking within-codepoint
+          field association while preserving each field's marginal samples.
+
+        The additive path is unchanged in every mode. Shuffling is an explicit
+        research control, not an inference-time production behavior.
         """
 
-        def __init__(self, d_model: int, interaction_rank: int = 16):
+        MODES = ("full", "pairwise_only", "additive_control", "shuffled_control")
+
+        def __init__(self, d_model: int, interaction_rank: int = 16, interaction_mode: str = "full"):
             super().__init__()
             for name, value in (("d_model", d_model), ("interaction_rank", interaction_rank)):
                 if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                     raise ValueError(f"{name} must be a positive integer")
+            if interaction_mode not in self.MODES:
+                raise ValueError(f"interaction_mode must be one of {self.MODES}")
             self.d_model = d_model
             self.interaction_rank = interaction_rank
+            self.interaction_mode = interaction_mode
             self.high_embedding = nn.Embedding(17, d_model)
             self.middle_embedding = nn.Embedding(256, d_model)
             self.low_embedding = nn.Embedding(256, d_model)
@@ -50,6 +61,14 @@ if torch is not None:
             self.triple_output = nn.Linear(interaction_rank, d_model, bias=False)
             self.pairwise_scale = nn.Parameter(torch.tensor(0.1))
             self.triple_scale = nn.Parameter(torch.tensor(0.1))
+
+        @staticmethod
+        def _shuffle_positions(value):
+            flat = value.reshape(-1, value.shape[-1])
+            if flat.shape[0] < 2:
+                return value
+            permutation = torch.randperm(flat.shape[0], device=value.device)
+            return flat.index_select(0, permutation).reshape_as(value)
 
         def forward(self, codes):
             if codes.dtype not in (torch.int32, torch.int64) or codes.dtype == torch.bool:
@@ -68,23 +87,25 @@ if torch is not None:
             low_vector = self.low_embedding(low)
             additive = high_vector + middle_vector + low_vector
 
+            if self.interaction_mode == "additive_control":
+                return additive
+            if self.interaction_mode == "shuffled_control":
+                high_vector = self._shuffle_positions(high_vector)
+                middle_vector = self._shuffle_positions(middle_vector)
+                low_vector = self._shuffle_positions(low_vector)
+
             high_factor = self.high_projection(high_vector)
             middle_factor = self.middle_projection(middle_vector)
             low_factor = self.low_projection(low_vector)
             pairwise = torch.cat(
-                (
-                    high_factor * middle_factor,
-                    high_factor * low_factor,
-                    middle_factor * low_factor,
-                ),
+                (high_factor * middle_factor, high_factor * low_factor, middle_factor * low_factor),
                 dim=-1,
             )
-            triple = high_factor * middle_factor * low_factor
-            return (
-                additive
-                + self.pairwise_scale * self.pairwise_output(pairwise)
-                + self.triple_scale * self.triple_output(triple)
-            )
+            result = additive + self.pairwise_scale * self.pairwise_output(pairwise)
+            if self.interaction_mode == "full":
+                triple = high_factor * middle_factor * low_factor
+                result = result + self.triple_scale * self.triple_output(triple)
+            return result
 
 else:  # pragma: no cover
     class InteractionAwareUnicodeEmbedding:  # type: ignore[no-redef]
