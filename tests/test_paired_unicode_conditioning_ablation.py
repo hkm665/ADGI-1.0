@@ -13,6 +13,7 @@ from adgi.natural_language_codec import (
     FixedWidthNaturalLanguageCodec,
     InformationUnit,
 )
+from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 from experiments.adgi_model_output.run_paired_unicode_conditioning_ablation import (
     _paired_initialization,
     run_paired_experiment,
@@ -43,6 +44,26 @@ class PairedUnicodeConditioningAblationTests(unittest.TestCase):
         self.assertEqual(conditional["frozen"], independent["frozen"])
         self.assertEqual(conditional["total"] - conditional["trainable"], conditional["frozen"])
         self.assertEqual(independent["total"] - independent["trainable"], independent["frozen"])
+        model = ADGINativeCodeLanguageModel(
+            dictionary_codes=[DICTIONARY_CODE_BASE + 1],
+            d_model=8,
+            n_heads=2,
+            n_layers=1,
+            ff_dim=16,
+            dropout=0.0,
+            max_sequence_length=16,
+            causal=True,
+            conditional_unicode=True,
+            share_unicode_context_embeddings=True,
+        )
+        self.assertIs(
+            model.objective.high_context,
+            model.encoder.code_embedding.unicode_high_embedding,
+        )
+        self.assertIs(
+            model.objective.middle_context,
+            model.encoder.code_embedding.unicode_mid_embedding,
+        )
 
     def test_tiny_paired_run_trains_both_arms_and_replays_test_metrics(self):
         codec = FixedWidthNaturalLanguageCodec([
