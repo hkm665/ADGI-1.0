@@ -106,6 +106,7 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
     initial_new_rows = parameter[old_vocab:].detach().clone()
     migrated = optimizer.state[parameter]
     initial_head_rows = model.lm_head.weight[old_vocab:].detach().clone()
+    inherited_step = migrated["step"].detach().clone()
     if not torch.equal(parameter[:old_vocab].detach(), old_rows):
         raise AssertionError("old embedding rows changed during expansion")
     if not torch.equal(migrated["exp_avg"][:old_vocab], old_avg):
@@ -128,6 +129,13 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
             trainable_parameter = model.lm_head.weight
             trainable_parameter.requires_grad_(True)
         optimizer = torch.optim.AdamW([trainable_parameter], lr=lr)
+        # Match AdamW bias-correction age to the tied arm. New rows still get
+        # zero moments, exactly as they do after vocabulary expansion.
+        optimizer.state[trainable_parameter] = {
+            "step": inherited_step.clone(),
+            "exp_avg": torch.zeros_like(trainable_parameter),
+            "exp_avg_sq": torch.zeros_like(trainable_parameter),
+        }
         migrated = optimizer.state[trainable_parameter]
     else:
         trainable_parameter = parameter
@@ -198,7 +206,11 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
                 and torch.equal(migrated["exp_avg_sq"][:old_vocab], preserved_old_avg_sq)
             ))
         ),
-        "new_optimizer_moments_zero_at_resize": True,
+        "new_optimizer_moments_zero_at_resize": bool(
+            torch.count_nonzero(migrated["exp_avg"][old_vocab:]).item() == 0
+            and torch.count_nonzero(migrated["exp_avg_sq"][old_vocab:]).item() == 0
+        ),
+        "optimizer_step_at_adaptation_start": int(migrated["step"].item()),
         "tied_embedding_head_preserved": model.lm_head.weight is parameter,
         "input_output_rows_initially_equal": torch.equal(initial_new_rows, initial_head_rows),
     }
