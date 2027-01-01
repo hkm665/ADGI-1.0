@@ -75,7 +75,7 @@ if torch is not None:
                 nn.Linear(4 * d_model, d_model),
             )
 
-        def forward(self, context_states, *, valid_mask=None):
+        def forward(self, context_states, *, valid_mask=None, query_states=None):
             if not isinstance(context_states, torch.Tensor):
                 raise TypeError("context_states must be a torch.Tensor")
             if context_states.ndim != 3:
@@ -102,7 +102,20 @@ if torch is not None:
             if not bool(valid.any(dim=1).all().item()):
                 raise ValueError("each context row must contain at least one readable position")
 
-            memory_queries = self.slot_queries.expand(batch, -1, -1)
+            if query_states is None:
+                memory_queries = self.slot_queries.expand(batch, -1, -1)
+            else:
+                if not isinstance(query_states, torch.Tensor):
+                    raise TypeError("query_states must be a torch.Tensor")
+                if tuple(query_states.shape) != (batch, self.num_slots, self.d_model):
+                    raise ValueError("query_states must match [batch, num_slots, d_model]")
+                if query_states.device != context_states.device:
+                    raise ValueError("query_states and context_states must share a device")
+                if query_states.dtype != context_states.dtype:
+                    raise ValueError("query_states and context_states must share a dtype")
+                if not query_states.is_floating_point():
+                    raise TypeError("query_states must use a floating-point dtype")
+                memory_queries = query_states
             normalized_context = self.input_norm(context_states)
             memory, _ = self.cross_attention(
                 query=self.query_norm(memory_queries),
@@ -114,12 +127,18 @@ if torch is not None:
             memory = self.output_norm(memory + memory_queries)
             return memory + self.feed_forward(memory)
 
-        def update_memory(self, previous_memory, new_context_states, *, valid_mask=None):
+        def update_memory(
+            self, previous_memory, new_context_states, *, valid_mask=None, query_mode="static"
+        ):
             """Update a fixed-size memory using only prior memory and new context.
 
             The previous memory is treated as readable state, concatenated with
             the newly available contextual states, then compressed back to the
-            same number of slots. Callers must ensure new_context_states contain
+            same number of slots. query_mode="static" uses learned global slot
+            queries. query_mode="memory_conditioned" uses previous memory slots
+            as queries, preserving slot-specific query anchors across updates.
+            This is an architectural ablation, not a claim that either mode
+            retains facts better. Callers must ensure new_context_states contain
             no information from the continuation target being predicted.
 
             This is a functional update: inputs are not mutated. Repeated
@@ -153,6 +172,9 @@ if torch is not None:
             if not previous_memory.is_floating_point():
                 raise TypeError("previous_memory must use a floating-point dtype")
 
+            if query_mode not in ("static", "memory_conditioned"):
+                raise ValueError("query_mode must be 'static' or 'memory_conditioned'")
+
             batch = previous_memory.shape[0]
             old_mask = torch.ones(
                 (batch, self.num_slots),
@@ -176,7 +198,10 @@ if torch is not None:
 
             combined_states = torch.cat((previous_memory, new_context_states), dim=1)
             combined_mask = torch.cat((old_mask, new_mask), dim=1)
-            return self.forward(combined_states, valid_mask=combined_mask)
+            query_states = previous_memory if query_mode == "memory_conditioned" else None
+            return self.forward(
+                combined_states, valid_mask=combined_mask, query_states=query_states
+            )
 else:  # pragma: no cover
     class LearnedContextBottleneck:  # noqa: D101
         def __init__(self, *args, **kwargs):
