@@ -24,7 +24,7 @@ class AdaptiveDimensionSchedulerTests(unittest.TestCase):
             8, trial, candidates=(1, 2, 4, 8), device="cpu",
             warmup=0, repeats=1,
         )
-        self.assertEqual(plan.max_feasible_parallel_windows, 8)
+        self.assertEqual(plan.largest_tested_feasible_parallel_windows, 8)
         self.assertEqual(plan.selected_parallel_windows, 2)
         self.assertEqual(plan.chunks, 4)
         self.assertEqual(list(plan.iter_slices()), [
@@ -73,7 +73,7 @@ class AdaptiveDimensionSchedulerTests(unittest.TestCase):
         p = torch.nn.Parameter(torch.tensor([1.0]))
         opt = torch.optim.SGD([p], lr=0.1)
         opt.zero_grad()
-        accumulate_chunk_gradients([(p.square()).sum() / 2, ((p - 2).square()).sum() / 2])
+        accumulate_chunk_gradients([(p.square()).sum() / 2, ((p - 3).square()).sum() / 2])
         self.assertEqual(p.item(), 1.0)
         opt.step()
         self.assertNotEqual(p.item(), 1.0)
