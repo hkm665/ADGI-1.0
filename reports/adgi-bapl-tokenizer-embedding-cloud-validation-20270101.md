@@ -74,3 +74,8 @@ At cap 1, BAPL has a lower BPB but uses 1.3125× the raw-byte exposure of the 32
 ## Data and authorization boundary
 
 Synthetic data only. No OASST1 access, download, preparation, or training occurred. No default tokenizer switch, merge, deployment, or release is authorized.
+
+
+## Method audit correction (2027-01-01)
+
+A source-level audit of `scripts/experiment_tokenizer_embedding_transformer.py` found that `trained_validation_metrics` are calculated **before** vocabulary growth. After growth, the script performs only one update on the growth examples and records training loss on those same examples; it does not run held-out evaluation after growth. Consequently, the BPB table above compares the initial tokenization/training phase and cannot be attributed to the new embedding rows. The mechanical invariants (old-row preservation, tied-weight identity, optimizer-state expansion, and finite nonzero new-row gradients) are valid, but they do not demonstrate post-growth adaptation quality. See `reports/adgi-tokenizer-embedding-experiment-method-audit-20270101.md` for the audit and corrected experimental design.
