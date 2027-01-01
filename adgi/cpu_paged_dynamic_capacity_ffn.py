@@ -104,12 +104,19 @@ class _CPUPagedSparseSwiGLU(torch.autograd.Function if torch is not None else ob
 
             for h0 in range(0, hidden_width, chunk_size):
                 h1 = min(h0 + chunk_size, hidden_width)
-                wg_cpu = gate_weight[h0:h1, :active_width]
-                wu_cpu = up_weight[h0:h1, :active_width]
-                wd_cpu = down_weight[:active_width, h0:h1]
-                wg = wg_cpu.to(device=device, non_blocking=gate_weight.is_pinned())
-                wu = wu_cpu.to(device=device, non_blocking=up_weight.is_pinned())
-                wd = wd_cpu.to(device=device, non_blocking=down_weight.is_pinned())
+                transfer_width = support if need_prob else active_width
+                wg_window = gate_weight[h0:h1, :transfer_width].to(
+                    device=device, non_blocking=gate_weight.is_pinned()
+                )
+                wu_window = up_weight[h0:h1, :transfer_width].to(
+                    device=device, non_blocking=up_weight.is_pinned()
+                )
+                wd_window = down_weight[:transfer_width, h0:h1].to(
+                    device=device, non_blocking=down_weight.is_pinned()
+                )
+                wg = wg_window[:, :active_width]
+                wu = wu_window[:, :active_width]
+                wd = wd_window[:active_width, :]
 
                 gate = F.linear(x_active, wg)
                 up = F.linear(x_active, wu)
@@ -135,18 +142,9 @@ class _CPUPagedSparseSwiGLU(torch.autograd.Function if torch is not None else ob
                     )
 
                 if need_prob:
-                    down_support = down_weight[:support, h0:h1].to(
-                        device=device, non_blocking=down_weight.is_pinned()
-                    )
-                    gate_support = gate_weight[h0:h1, :support].to(
-                        device=device, non_blocking=gate_weight.is_pinned()
-                    )
-                    up_support = up_weight[h0:h1, :support].to(
-                        device=device, non_blocking=up_weight.is_pinned()
-                    )
-                    delta_support += F.linear(hidden, down_support)
-                    vjp_support += F.linear(grad_gate, gate_support.transpose(0, 1))
-                    vjp_support += F.linear(grad_up, up_support.transpose(0, 1))
+                    delta_support += F.linear(hidden, wd_window)
+                    vjp_support += F.linear(grad_gate, wg_window.transpose(0, 1))
+                    vjp_support += F.linear(grad_up, wu_window.transpose(0, 1))
                 elif vjp_active is not None:
                     vjp_active += F.linear(grad_gate, wg.transpose(0, 1))
                     vjp_active += F.linear(grad_up, wu.transpose(0, 1))
