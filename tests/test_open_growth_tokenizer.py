@@ -960,5 +960,57 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             tokenizer.decode([tokenizer.vocab_size])
 
 
+    def test_histogram_gain_upper_bound_matches_document_scan_exactly(self):
+        rng = random.Random(20270101)
+        tokenizer = BoundaryAwarePhraseTokenizer(
+            [b"existing", "中文".encode("utf-8"), b"xy"]
+        )
+        corpora = [
+            [b"ab" * 20, b"abc" * 11, b"x" * 17, b"ab" * 20],
+            [bytes(rng.randrange(1, 128) for _ in range(rng.randrange(1, 80)))
+             for _ in range(37)],
+            [b"same-length-document" for _ in range(128)],
+        ]
+        phrases = [b"ab", b"abc", b"existing", "中文".encode("utf-8"), b"x" * 3]
+        for documents in corpora:
+            counts = {}
+            for document in documents:
+                counts[len(document)] = counts.get(len(document), 0) + 1
+            for phrase in phrases:
+                if not phrase:
+                    continue
+                scan_work = [0]
+                histogram_work = [0]
+                scan = _candidate_gain_upper_bound(
+                    phrase, documents, tokenizer, 13,
+                    consume_work=lambda amount=1: scan_work.__setitem__(0, scan_work[0] + amount),
+                )
+                histogram = _candidate_gain_upper_bound(
+                    phrase, documents, tokenizer, 13,
+                    consume_work=lambda amount=1: histogram_work.__setitem__(0, histogram_work[0] + amount),
+                    document_length_counts=counts,
+                )
+                self.assertEqual(histogram, scan)
+                self.assertLessEqual(histogram_work[0], scan_work[0])
+                if len(counts) < len(documents):
+                    self.assertLess(histogram_work[0], scan_work[0])
+
+    def test_pruned_and_unpruned_phrase_mining_select_same_phrases(self):
+        corpora = [
+            ["alpha beta alpha beta", "alpha beta gamma alpha beta"] * 3,
+            ["中文片段 中文片段 mixed English", "中文片段 mixed 中文片段"] * 3,
+            ["abcx abcx", "abcxunique000", "abcx abcxyz"] * 2,
+        ]
+        for documents in corpora:
+            pruned = _mine_phrases(
+                documents, max_mining_work=20_000_000, max_new_tokens=4,
+                enable_pruning=True,
+            )
+            unpruned = _mine_phrases(
+                documents, max_mining_work=20_000_000, max_new_tokens=4,
+                enable_pruning=False,
+            )
+            self.assertEqual(pruned, unpruned)
+
 if __name__ == "__main__":
     unittest.main()
