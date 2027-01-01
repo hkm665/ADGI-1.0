@@ -575,6 +575,8 @@ def train(
     conditional_unicode: bool = True,
     tie_embeddings: bool = False,
     share_unicode_context_embeddings: bool = False,
+    unicode_interaction_mode: str = "additive",
+    unicode_interaction_rank: int = 16,
 ) -> dict:
     if not isinstance(conditional_unicode, bool):
         raise TypeError("conditional_unicode must be a bool")
@@ -582,6 +584,10 @@ def train(
         raise TypeError("tie_embeddings must be a bool")
     if not isinstance(share_unicode_context_embeddings, bool):
         raise TypeError("share_unicode_context_embeddings must be a bool")
+    if unicode_interaction_mode not in ("additive", "full", "pairwise_only", "additive_control", "shuffled_control"):
+        raise ValueError("unsupported unicode_interaction_mode")
+    if isinstance(unicode_interaction_rank, bool) or not isinstance(unicode_interaction_rank, int) or unicode_interaction_rank <= 0:
+        raise ValueError("unicode_interaction_rank must be a positive integer")
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
@@ -624,6 +630,9 @@ def train(
         "conditional_unicode": conditional_unicode,
         "share_unicode_context_embeddings": share_unicode_context_embeddings,
     }
+    if unicode_interaction_mode != "additive":
+        config["unicode_interaction_mode"] = unicode_interaction_mode
+        config["unicode_interaction_rank"] = unicode_interaction_rank
     if tie_embeddings:
         config["tie_embeddings"] = True
     model = ADGINativeCodeLanguageModel(
@@ -866,6 +875,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--n-layers", type=int, default=DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS)
     parser.add_argument("--conditional-unicode", action=argparse.BooleanOptionalAction, default=True, help="Condition Unicode middle/low byte predictions on preceding bytes")
     parser.add_argument("--tie-embeddings", action=argparse.BooleanOptionalAction, default=False, help="Share input code-component embeddings with corresponding output classifier weights")
+    parser.add_argument("--unicode-interaction-mode", choices=("additive", "full", "pairwise_only", "additive_control", "shuffled_control"), default="additive")
+    parser.add_argument("--unicode-interaction-rank", type=int, default=16)
     parser.add_argument("--max-sequence-length", type=int, default=256)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--patience", type=int, default=4)
@@ -894,6 +905,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         activate_dictionary_codes=args.activate_dictionary_code,
         conditional_unicode=args.conditional_unicode,
         tie_embeddings=args.tie_embeddings,
+        unicode_interaction_mode=args.unicode_interaction_mode,
+        unicode_interaction_rank=args.unicode_interaction_rank,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
