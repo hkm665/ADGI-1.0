@@ -80,3 +80,21 @@ projection workspace but does not solve weight/gradient/optimizer-state
 residency. Dense-vs-chunked tests compare forward outputs and gradients for
 residual, input, gate/up/down weights, and the straight-through mask, including
 the checkpointed path. These are CPU correctness tests, not GPU speed claims.
+
+
+## CPU-resident optimizer-state reference
+
+The branch adds `adgi/cpu_state_adamw.py` with `CPUStateAdamW`. It retains
+Adam first/second moments on CPU while model parameters remain on their
+original device. Each update copies the gradient and parameter to CPU, applies
+decoupled AdamW, then copies the parameter back. The reference is tested
+against PyTorch AdamW over multiple steps, including CPU-state placement.
+
+This is deliberately a narrow first stage: it lowers GPU moment residency,
+but parameters and gradients still occupy GPU memory during forward/backward.
+It also incurs host-device transfers and temporary CPU parameter/gradient
+copies. It is not a claim of faster training or a complete low-VRAM solution.
+The next experiment must profile total peak GPU memory, host RAM, transfer
+volume, and end-to-end step time against ordinary AdamW. Parameter paging or
+window-wise residency should only follow if this controlled comparison shows
+a useful capacity/performance tradeoff.
