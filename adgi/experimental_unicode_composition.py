@@ -1,8 +1,8 @@
 """Research-only interaction-aware composition for factorized Unicode codes.
 
 This module is deliberately not wired into the default ADGI model. It tests
-whether pairwise field interactions add useful representational capacity beyond
-the current additive high + middle + low embedding.
+whether pairwise and joint three-field interactions add useful representational
+capacity beyond the current additive high + middle + low embedding.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ except ImportError as exc:  # pragma: no cover
 else:
     _TORCH_IMPORT_ERROR = None
 
-from .natural_language_codec import RAW_UNICODE_BASE, RAW_UNICODE_LIMIT
+from .natural_language_codec import RAW_UNICODE_BASE
 
 
 def _require_torch() -> None:
@@ -25,12 +25,12 @@ def _require_torch() -> None:
 
 if torch is not None:
     class InteractionAwareUnicodeEmbedding(nn.Module):
-        """Compose Unicode 5/8/8 fields with low-rank pairwise interactions.
+        """Compose Unicode 5/8/8 fields with bounded-rank interactions.
 
         The additive path exactly mirrors FixedWidthCodeEmbedding's Unicode
-        fallback. A bounded-rank branch adds interactions for (high,middle),
-        (high,low), and (middle,low), without allocating a dense Unicode table
-        or a 17*256 pair table. This is an isolated research candidate.
+        fallback. Three pairwise products and one joint triple product are
+        projected back as residuals. Rank bounds the interaction capacity;
+        no dense Unicode table or Cartesian pair/triple table is allocated.
         """
 
         def __init__(self, d_model: int, interaction_rank: int = 16):
@@ -46,8 +46,10 @@ if torch is not None:
             self.high_projection = nn.Linear(d_model, interaction_rank, bias=False)
             self.middle_projection = nn.Linear(d_model, interaction_rank, bias=False)
             self.low_projection = nn.Linear(d_model, interaction_rank, bias=False)
-            self.interaction_output = nn.Linear(3 * interaction_rank, d_model, bias=False)
-            self.interaction_scale = nn.Parameter(torch.tensor(0.1))
+            self.pairwise_output = nn.Linear(3 * interaction_rank, d_model, bias=False)
+            self.triple_output = nn.Linear(interaction_rank, d_model, bias=False)
+            self.pairwise_scale = nn.Parameter(torch.tensor(0.1))
+            self.triple_scale = nn.Parameter(torch.tensor(0.1))
 
         def forward(self, codes):
             if codes.dtype not in (torch.int32, torch.int64) or codes.dtype == torch.bool:
@@ -77,8 +79,12 @@ if torch is not None:
                 ),
                 dim=-1,
             )
-            interaction = self.interaction_output(pairwise)
-            return additive + self.interaction_scale * interaction
+            triple = high_factor * middle_factor * low_factor
+            return (
+                additive
+                + self.pairwise_scale * self.pairwise_output(pairwise)
+                + self.triple_scale * self.triple_output(triple)
+            )
 
 else:  # pragma: no cover
     class InteractionAwareUnicodeEmbedding:  # type: ignore[no-redef]
