@@ -22,6 +22,7 @@ on:
       - "tests/test_sequence_length_benchmark.py"
       - "tests/test_native_code_transformer.py"
       - "tests/test_experimental_unicode_composition.py"
+      - "tests/test_experimental_unicode_composition.py"
       - "tests/test_paired_unicode_conditioning_ablation.py"
       - "tests/test_natural_language_model_interface.py"
       - "tests/test_context_prototype_evaluation.py"
@@ -75,6 +76,7 @@ on:
       - "experiments/adgi_model_output/**"
       - "tests/test_compact_symbol_benchmark.py"
       - "tests/test_native_code_transformer.py"
+      - "tests/test_experimental_unicode_composition.py"
       - "tests/test_paired_unicode_conditioning_ablation.py"
       - "tests/test_natural_language_model_interface.py"
       - "tests/test_context_prototype_evaluation.py"
@@ -144,6 +146,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_generation_lifecycle_lock.py" -v
       - name: Run POSIX generation GC tests
         run: python -m unittest discover -s tests -p "test_generation_gc.py" -v
+      - name: Run interaction-aware Unicode composition tests
+        run: python -m unittest discover -s tests -p "test_experimental_unicode_composition.py" -v
       - name: Run native ADGI Transformer tests
         run: python -m unittest discover -s tests -p "test_native_code_transformer.py" -v
       - name: Run paired Unicode conditioning A/B initialization tests
