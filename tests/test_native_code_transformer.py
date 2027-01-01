@@ -142,6 +142,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
             [self.code], d_model=8, n_heads=2, n_layers=1,
             ff_dim=16, dropout=0.0, max_sequence_length=8,
             unicode_interaction_mode="full", unicode_interaction_rank=3,
+            share_unicode_context_embeddings=True,
         )
         self.assertIsInstance(
             model.encoder.code_embedding.unicode_interaction,
@@ -187,6 +188,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
                     codes, d_model=8, n_heads=2, n_layers=1,
                     ff_dim=16, dropout=0.0, max_sequence_length=8,
                     unicode_interaction_mode=mode, unicode_interaction_rank=3,
+                    share_unicode_context_embeddings=True,
                 )
                 embedded = model.encoder.code_embedding(input_codes)
                 self.assertEqual(tuple(embedded.shape), (2, 3, 8))
@@ -195,6 +197,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
                     codes, d_model=8, n_heads=2, n_layers=1,
                     ff_dim=16, dropout=0.0, max_sequence_length=8,
                     unicode_interaction_mode=mode, unicode_interaction_rank=3,
+                    share_unicode_context_embeddings=True,
                 )
                 restored.load_state_dict(model.state_dict(), strict=True)
                 self.assertIs(
