@@ -4,7 +4,7 @@
 
 Keep the model's logical representation width independent from the number of
 dimension windows executed concurrently. At runtime, measure both (1) the
-largest feasible concurrency under a memory reserve and (2) the concurrency
+largest tested feasible concurrency under a memory reserve and (2) the concurrency
 that maximizes measured useful windows/second. These are different quantities.
 
 ## Runtime policy
@@ -19,7 +19,8 @@ that maximizes measured useful windows/second. These are different quantities.
    allocated/reserved memory, and useful windows/second.
 4. Reject CUDA OOM and candidates exceeding the configured free-memory reserve.
 5. Select the highest measured throughput among feasible candidates. Report
-   the largest feasible concurrency separately.
+   the largest tested feasible concurrency separately; this is not a proof of
+   the absolute hardware limit unless the candidate sweep covers that boundary.
 6. Split the logical window range into contiguous slices. Accumulate normalized
    micro-chunk losses and perform exactly one optimizer update after all chunks.
 
