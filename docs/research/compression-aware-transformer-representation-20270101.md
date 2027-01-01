@@ -182,7 +182,7 @@ Interpretation limits:
 - Do not promote a mode based on the CI smoke test. Treat results as exploratory until those controls are implemented and run.
 
 
-### Native Transformer read-only memory-prefix path (2027-01-01; CI pending)
+### Native Transformer read-only memory-prefix path (2027-01-01; CI passed)
 
 The native code encoder now accepts optional `memory_states` with shape `[batch, slots, d_model]`, and the language-model forward method passes this through without changing the default no-memory path.
 
@@ -195,4 +195,19 @@ The attention mask enforces the intended causal boundary:
 
 Memory slots are prepended as hidden states, not converted back into code IDs. The API validates batch, width, device, dtype, non-empty slot count, and rejects memory-prefix use with a non-causal encoder. It does not itself prove that caller-supplied memory was derived from an earlier span; that remains a caller-side data-boundary contract.
 
-A focused test module, `tests/test_experimental_native_memory_prefix.py`, checks that memory affects continuation states, later continuation codes cannot affect earlier continuation states, the native joint objective accepts the memory path, and invalid/non-causal inputs are rejected. Dedicated research CI run 43 is in progress at the time of this note. No teacher/student training integration, trained retention result, compression ratio, or language-quality improvement is claimed.
+A focused test module, `tests/test_experimental_native_memory_prefix.py`, checks that memory affects continuation states, later continuation codes cannot affect earlier continuation states, the native joint objective accepts the memory path, and invalid/non-causal inputs are rejected. Dedicated research CI run [53126095828](https://github.com/hkm665/ADGI-1.0/actions/runs/53126095828) passed all 43 experimental tests and the synthetic diagnostic smoke test. This establishes the causal memory-prefix interface, not learned retention or quality improvement.
+
+
+### Native teacher/student training-step integration (2027-01-01; CI pending)
+
+An opt-in helper now exists at `adgi/experimental_native_compression_training.py`. Given shifted input/target code sequences and a context/continuation split, it:
+
+1. Runs the full causal teacher over the complete input sequence with gradients disabled.
+2. Sends only teacher hidden states strictly before the split to the learned context bottleneck.
+3. Runs the student on continuation input codes with compressed memory slots as read-only causal prefix states.
+4. Computes the native ADGI joint next-code loss and the factorized native-code chain-rule KL against teacher continuation states.
+5. Returns the total and per-factor losses plus memory states for diagnostics.
+
+The teacher's individual train/eval flags are restored after the no-gradient pass. The helper explicitly rejects shared teacher/student instances and invalid split boundaries. The teacher hidden states are detached before compression; gradients are intended to update the compressor and student only. The caller remains responsible for choosing document-safe splits, preparing shifted targets, and applying optimizer steps/checkpointing.
+
+Focused tests in `tests/test_experimental_native_compression_training.py` cover finite losses, gradient routing, teacher mode restoration, and the key leakage invariant: changing continuation codes after the split must not change the compressed memory. Research CI run 49 is pending. This is one training-step helper, not a full trainer, not a trained experiment, and not evidence of improved language quality or compression efficiency.
