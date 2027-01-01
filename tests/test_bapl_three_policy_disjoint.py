@@ -1,6 +1,11 @@
+import copy
 import unittest
 
-from scripts.experiment_bapl_three_policy_disjoint import _rank_policies
+import torch
+
+from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer
+from scripts.experiment_bapl_three_policy_disjoint import _adapt_policy, _rank_policies, _train_minibatches
 from scripts.bapl_synthetic_partitions import build_synthetic_bapl_partitions
 
 
@@ -24,6 +29,34 @@ class ThreePolicyDisjointTests(unittest.TestCase):
         self.assertEqual(policies["compression-only"], ["A", "C"])
         self.assertEqual(policies["length-frequency-matched-control"], ["B", "D"])
         self.assertEqual(policies["hybrid-rank-sum"], ["B", "A"])
+
+    def test_policy_adaptation_updates_only_new_embedding_rows(self):
+        seed = 1729
+        base = BoundaryAwarePhraseTokenizer()
+        config = NativeTransformerConfig(
+            vocab_size=base.vocab_size, d_model=16, n_layers=1,
+            n_heads=2, n_kv_heads=1, d_ff=32, max_seq_len=64,
+            dropout=0.0, tie_embeddings=True,
+        )
+        model = build_model(config)
+        optimizer, _ = _train_minibatches(
+            model, base, ["模型预测结果。", "系统读取上下文。"],
+            steps=1, batch_size=2, lr=1e-3, seed=seed, device="cpu",
+        )
+        state = {key: value.detach().clone() for key, value in model.state_dict().items()}
+        optimizer_state = copy.deepcopy(optimizer.state_dict())
+        result = _adapt_policy(
+            "test", ["模型"], base, config, state, optimizer_state,
+            ["模型预测结果。", "模型读取上下文。"], ["模型预测结果。"],
+            seed=seed, steps=2, batch_size=2, lr=1e-3, device="cpu",
+        )
+        self.assertEqual(result["adaptation_scope"],
+            "new_embedding_rows_only; transformer_and_old_rows_frozen")
+        self.assertTrue(result["old_embedding_prefix_preserved"])
+        self.assertTrue(result["optimizer_prefix_preserved"])
+        self.assertTrue(result["tied_embedding_head_preserved"])
+        self.assertGreater(result["new_embedding_update_l2"], 0.0)
+        self.assertGreater(result["mean_new_embedding_gradient_norm"], 0.0)
 
     def test_fixed_policy_candidates_must_have_valid_predictive_scores(self):
         rows = [
