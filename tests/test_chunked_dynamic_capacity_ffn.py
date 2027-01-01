@@ -57,11 +57,13 @@ class ChunkedDynamicCapacityFFNTests(unittest.TestCase):
         # Inactive coordinates must retain straight-through gradients; otherwise
         # the representation router cannot learn to grow capacity.
         self.assertTrue(torch.any(chunk_args[-1].grad[0, 2:] != 0))
-        for dense_value, chunk_value in zip(dense_args, chunk_args):
+        names = ("residual", "ffn_input", "gate_weight", "up_weight", "down_weight", "hard_mask", "st_mask")
+        for name, dense_value, chunk_value in zip(names, dense_args, chunk_args):
             if dense_value.is_floating_point() and dense_value.requires_grad:
-                torch.testing.assert_close(
-                    chunk_value.grad, dense_value.grad, rtol=1e-9, atol=1e-9
-                )
+                with self.subTest(gradient=name):
+                    torch.testing.assert_close(
+                        chunk_value.grad, dense_value.grad, rtol=1e-9, atol=1e-9
+                    )
 
     def test_chunked_forward_and_all_gradients_match_dense(self):
         self._compare_all_gradients(use_checkpoint=False)
