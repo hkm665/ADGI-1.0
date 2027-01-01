@@ -32,6 +32,26 @@ def _allowed_names(model, arm):
             names.add(f"layers.{len(model.layers)-1}.feed_forward.{name}.weight")
     return names
 
+def _evaluate_old_vocab(model, tokenizer, texts, old_vocab, device):
+    """Score old-token prediction only, excluding newly added output classes."""
+    import torch.nn.functional as F
+    ids, mask, labels = _batch(tokenizer, texts, device)
+    model.eval()
+    with torch.no_grad():
+        logits = model(ids, attention_mask=mask)["logits"]
+        shifted_logits = logits[:, :-1, :old_vocab].contiguous()
+        targets = labels[:, 1:].contiguous()
+        loss_sum = F.cross_entropy(
+            shifted_logits.view(-1, old_vocab), targets.view(-1),
+            reduction="sum", ignore_index=-100,
+        )
+    raw_bytes = sum(len(t.encode("utf-8")) for t in texts)
+    return {
+        "old_vocab_only_bits_per_byte": float(loss_sum.item()) / max(1, raw_bytes) / 0.6931471805599453,
+        "target_positions": int(targets.ne(-100).sum().item()),
+        "raw_utf8_bytes": raw_bytes,
+    }
+
 def _adapt_arm(arm, phrases, base, config, base_state, optimizer_state,
                adaptation_texts, heldout_texts, *, seed, steps, batch_size, lr, device):
     torch.manual_seed(seed + 991)
@@ -40,6 +60,7 @@ def _adapt_arm(arm, phrases, base, config, base_state, optimizer_state,
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     optimizer.load_state_dict(copy.deepcopy(optimizer_state))
     old_vocab = base.vocab_size
+    old_vocab_validation_before = _evaluate_old_vocab(model, base, heldout_texts, old_vocab, device)
     old_rows = model.token_embedding.weight.detach()[:old_vocab].clone()
     tokenizer = _child_tokenizer(base, tuple(p.encode("utf-8") for p in phrases))
     model.resize_token_embeddings(tokenizer.vocab_size, optimizer=optimizer)
@@ -106,6 +127,8 @@ def _adapt_arm(arm, phrases, base, config, base_state, optimizer_state,
         "adaptation_raw_utf8_bytes_total": total_bytes,
         "adaptation_nonpad_input_positions_total": total_inputs,
         "adaptation_seconds": round(elapsed,6), "heldout": evaluation,
+        "old_vocab_validation_before": old_vocab_validation_before,
+        "old_vocab_validation_after": _evaluate_old_vocab(model, base, heldout_texts, old_vocab, device),
         "new_embedding_update_l2": float((emb[old_vocab:].detach()-initial_allowed["token_embedding.weight"][old_vocab:]).norm().item()),
         "module_update_l2": {n: float((params[n].detach()-initial_allowed[n]).norm().item()) for n in allowed if n!="token_embedding.weight"},
         "mean_gradient_norm": {n: sum(v)/len(v) if v else 0.0 for n,v in grad_norms.items()},
