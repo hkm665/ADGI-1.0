@@ -103,3 +103,22 @@ The next experiment must profile total peak GPU memory, host RAM, transfer
 volume, and end-to-end step time against ordinary AdamW. Parameter paging or
 window-wise residency should only follow if this controlled comparison shows
 a useful capacity/performance tradeoff.
+
+
+## CPU-master paged sparse FFN
+
+A further experimental path, `adgi/cpu_paged_dynamic_capacity_ffn.py`, keeps
+FFN gate/up/down master weights on CPU. It transfers only the active prefix
+and one hidden window to the compute device during forward. Backward recomputes
+that window, accumulates the input/router VJPs on the compute device, and
+writes gate/up/down gradient windows back to CPU. This allows ordinary CPU
+AdamW to keep both FFN gradients and optimizer moments on the host, rather than
+allocating them on the GPU.
+
+The implementation is correctness-first: transfers are currently sequential,
+there is no double-buffer overlap, and host RAM must hold master weights,
+grads, and optimizer states. CPU tests compare all gradients against the dense
+reference and verify CPU optimizer-state placement. The CI runner is CPU-only,
+so this does not yet establish CUDA transfer correctness, VRAM reduction, or
+end-to-end speed. The next validation is an accelerator run with peak VRAM,
+host RAM, transfer volume, and step latency recorded together.
