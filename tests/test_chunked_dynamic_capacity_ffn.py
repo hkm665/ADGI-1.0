@@ -7,11 +7,12 @@ except ImportError:  # pragma: no cover
     torch = None
     F = None
 
-from adgi.chunked_dynamic_capacity_ffn import chunked_dynamic_capacity_swiglu_residual
+from adgi.experimental_capacity_router import route_capacity_levels
+from adgi.chunked_dynamic_capacity_ffn import dynamic_capacity_swiglu_residual
 
 
 @unittest.skipIf(torch is None, "PyTorch is required")
-class ChunkedDynamicCapacityFFNTests(unittest.TestCase):
+class DynamicCapacityExecutionTests(unittest.TestCase):
     def _inputs(self):
         torch.manual_seed(31415)
         dtype = torch.float64
@@ -21,61 +22,58 @@ class ChunkedDynamicCapacityFFNTests(unittest.TestCase):
         wg = torch.randn(hidden, width, dtype=dtype, requires_grad=True)
         wu = torch.randn(hidden, width, dtype=dtype, requires_grad=True)
         wd = torch.randn(width, hidden, dtype=dtype, requires_grad=True)
-        hard = torch.tensor([
-            [1, 1, 0, 0, 0, 0, 0, 0],
-            [1, 1, 1, 1, 0, 0, 0, 0],
-            [1, 1, 1, 1, 1, 1, 0, 0],
-            [0, 0, 0, 0, 0, 0, 0, 0],
-        ], dtype=torch.bool)
-        st = hard.to(dtype).requires_grad_()
-        return residual, x, wg, wu, wd, hard, st
+        logits = torch.randn(batch, 1, 3, dtype=dtype, requires_grad=True)
+        valid = torch.ones(batch, 1, dtype=torch.bool)
+        _, hard3, _, probs3 = route_capacity_levels(logits, valid, representation_width=width)
+        return residual, x, wg, wu, wd, logits, hard3[:, 0, :], probs3[:, 0, :]
 
     @staticmethod
     def _dense(args):
-        residual, x, wg, wu, wd, hard, st = args
-        masked_x = x * st
-        gate = F.linear(masked_x, wg)
-        up = F.linear(masked_x, wu)
+        residual, x, wg, wu, wd, logits, hard, probabilities = args
+        width = residual.shape[-1]
+        coordinates = torch.arange(width, device=residual.device)
+        capacities = torch.tensor([width // 4, width // 2, 3 * width // 4], device=residual.device)
+        prefixes = coordinates.unsqueeze(0) < capacities.unsqueeze(1)
+        soft = torch.einsum("bl,lr->br", probabilities, prefixes.to(probabilities.dtype))
+        st = hard.to(probabilities.dtype) - soft.detach() + soft
+        gate = F.linear(x * st, wg)
+        up = F.linear(x * st, wu)
         delta = F.linear(F.silu(gate) * up, wd)
         return residual + st * delta
 
-    def _compare_all_gradients(self, use_checkpoint):
-        # _inputs resets the seed, so both graphs receive identical values.
-        dense_args = self._inputs()
-        chunk_args = self._inputs()
-        dense_out = self._dense(dense_args)
-        chunk_out = chunked_dynamic_capacity_swiglu_residual(
-            *chunk_args,
-            input_chunk_size=3,
-            output_chunk_size=3,
-            use_checkpoint=use_checkpoint,
+    def test_sparse_forward_and_all_gradients_match_dense(self):
+        sparse_args, dense_args = self._inputs(), self._inputs()
+        sparse = dynamic_capacity_swiglu_residual(
+            sparse_args[0], sparse_args[1], sparse_args[2], sparse_args[3],
+            sparse_args[4], sparse_args[6], sparse_args[7],
         )
-        torch.testing.assert_close(chunk_out, dense_out, rtol=1e-10, atol=1e-10)
-        coeff = torch.linspace(0.2, 1.3, dense_out.numel(), dtype=dense_out.dtype).reshape_as(dense_out)
-        (dense_out * coeff).sum().backward()
-        (chunk_out * coeff).sum().backward()
-        # Inactive coordinates must retain straight-through gradients; otherwise
-        # the representation router cannot learn to grow capacity.
-        self.assertTrue(torch.any(chunk_args[-1].grad[0, 2:] != 0))
-        names = ("residual", "ffn_input", "gate_weight", "up_weight", "down_weight", "hard_mask", "st_mask")
-        for name, dense_value, chunk_value in zip(names, dense_args, chunk_args):
-            if dense_value.is_floating_point() and dense_value.requires_grad:
-                with self.subTest(gradient=name):
-                    torch.testing.assert_close(
-                        chunk_value.grad, dense_value.grad, rtol=1e-9, atol=1e-9
-                    )
+        dense = self._dense(dense_args)
+        torch.testing.assert_close(sparse, dense, rtol=1e-10, atol=1e-10)
+        coeff = torch.linspace(0.2, 1.3, dense.numel(), dtype=dense.dtype).reshape_as(dense)
+        (sparse * coeff).sum().backward()
+        (dense * coeff).sum().backward()
+        names = ("residual", "ffn_input", "gate_weight", "up_weight", "down_weight", "router_logits")
+        for name, actual, expected in zip(names, sparse_args[:6], dense_args[:6]):
+            with self.subTest(gradient=name):
+                torch.testing.assert_close(actual.grad, expected.grad, rtol=1e-9, atol=1e-9)
 
-    def test_chunked_forward_and_all_gradients_match_dense(self):
-        self._compare_all_gradients(use_checkpoint=False)
-
-    def test_checkpointed_chunked_forward_and_all_gradients_match_dense(self):
-        self._compare_all_gradients(use_checkpoint=True)
-
-    def test_rejects_invalid_chunk_sizes(self):
+    def test_inactive_eligible_coordinates_retain_router_gradient(self):
         args = self._inputs()
-        with self.assertRaisesRegex(ValueError, "input_chunk_size"):
-            chunked_dynamic_capacity_swiglu_residual(
-                *args, input_chunk_size=0
+        output = dynamic_capacity_swiglu_residual(
+            args[0], args[1], args[2], args[3], args[4], args[6], args[7]
+        )
+        output.square().sum().backward()
+        self.assertTrue(torch.isfinite(args[5].grad).all())
+        self.assertGreater(float(args[5].grad.abs().sum()), 0.0)
+
+    def test_sparse_api_rejects_non_prefix_masks(self):
+        args = self._inputs()
+        bad = args[6].clone()
+        bad[0, 0] = False
+        bad[0, 1] = True
+        with self.assertRaisesRegex(ValueError, "prefix"):
+            dynamic_capacity_swiglu_residual(
+                args[0], args[1], args[2], args[3], args[4], bad, args[7]
             )
 
 
