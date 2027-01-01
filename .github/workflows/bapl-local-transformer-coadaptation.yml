@@ -50,11 +50,11 @@ jobs:
           assert len(paths)==5,paths
           for path in paths:
               x=json.load(open(path,encoding="utf-8"))
-              assert x["schema"]=="adgi-bapl-local-transformer-coadaptation-v1"
+              assert x["schema"]=="adgi-bapl-local-transformer-coadaptation-v2"
               assert x["synthetic_only"] and not x["pretrained_weights_used"]
               assert x["data_roles"]["document_sets_pairwise_disjoint"]
               arms={a["arm"]:a for a in x["arms"]}
-              assert set(arms)=={"embedding","attention","ffn","joint"}
+              assert set(arms)=={"embedding","attention","ffn","joint","joint_ffn_delta_025"}
               exposure={(a["adaptation_target_positions_total"],a["adaptation_raw_utf8_bytes_total"],a["optimizer_step_at_adaptation_start"]) for a in arms.values()}
               assert len(exposure)==1,exposure
               for a in arms.values():
@@ -63,6 +63,10 @@ jobs:
                   assert a["old_embedding_optimizer_moments_preserved"]
                   assert a["new_embedding_moments_zero_at_resize"]
                   assert a["adaptation_steps"]==32
+                  assert a["ffn_parameter_delta_multiplier"]==(0.25 if a["arm"]=="joint_ffn_delta_025" else 1.0)
+                  if a["arm"]=="joint_ffn_delta_025":
+                      assert a["ffn_unscaled_step_delta_l2_sum"]>0
+                      assert a["attention_step_delta_l2_sum"]>0
                   assert a["heldout"]["bits_per_byte"]>0
                   assert a["old_vocab_validation_before"]["target_positions"]==a["old_vocab_validation_after"]["target_positions"]
                   assert a["old_vocab_validation_before"]["old_vocab_only_bits_per_byte"]>0
