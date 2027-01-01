@@ -20,19 +20,19 @@ class ThreePolicyDisjointTests(unittest.TestCase):
             {"phrase": "C", "net_serialized_bytes_saved": 20, "predictive_nll_nats_per_byte": 2.0},
             {"phrase": "D", "net_serialized_bytes_saved": 10, "predictive_nll_nats_per_byte": 3.0},
         ]
-        policies = _rank_policies(rows, 2)
-        self.assertEqual(policies["compression-only"], ["A", "B"])
-        self.assertEqual(policies["predictive-only"], ["B", "C"])
+        policies = _rank_policies(rows, [b"A", b"C"], [b"B", b"D"], 2)
+        self.assertEqual(policies["compression-only"], ["A", "C"])
+        self.assertEqual(policies["length-frequency-matched-control"], ["B", "D"])
         self.assertEqual(policies["hybrid-rank-sum"], ["B", "A"])
 
-    def test_unscored_candidates_are_excluded_from_policy_ranking(self):
+    def test_fixed_policy_candidates_must_have_valid_predictive_scores(self):
         rows = [
             {"phrase": "A", "net_serialized_bytes_saved": 100, "predictive_nll_nats_per_byte": None},
             {"phrase": "B", "net_serialized_bytes_saved": 80, "predictive_nll_nats_per_byte": 1.0},
             {"phrase": "C", "net_serialized_bytes_saved": 20, "predictive_nll_nats_per_byte": 2.0},
         ]
-        policies = _rank_policies(rows, 2)
-        self.assertTrue(all("A" not in phrases for phrases in policies.values()))
+        with self.assertRaisesRegex(RuntimeError, "valid predictive score"):
+            _rank_policies(rows, [b"A"], [b"B"], 1)
 
 
 if __name__ == "__main__":
