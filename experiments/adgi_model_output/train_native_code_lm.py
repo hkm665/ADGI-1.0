@@ -574,11 +574,14 @@ def train(
     activate_dictionary_codes: Sequence[int] = (),
     conditional_unicode: bool = True,
     tie_embeddings: bool = False,
+    share_unicode_context_embeddings: bool = False,
 ) -> dict:
     if not isinstance(conditional_unicode, bool):
         raise TypeError("conditional_unicode must be a bool")
     if not isinstance(tie_embeddings, bool):
         raise TypeError("tie_embeddings must be a bool")
+    if not isinstance(share_unicode_context_embeddings, bool):
+        raise TypeError("share_unicode_context_embeddings must be a bool")
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
@@ -619,6 +622,7 @@ def train(
         "max_sequence_length": max_sequence_length,
         "causal": True,
         "conditional_unicode": conditional_unicode,
+        "share_unicode_context_embeddings": share_unicode_context_embeddings,
     }
     if tie_embeddings:
         config["tie_embeddings"] = True
