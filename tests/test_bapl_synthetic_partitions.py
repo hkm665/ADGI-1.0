@@ -24,8 +24,8 @@ class SyntheticBAPLPartitionTests(unittest.TestCase):
 
     def test_partition_sizes_cover_full_cartesian_corpus(self):
         parts = build_synthetic_bapl_partitions()
-        self.assertEqual([len(group) for group in parts], [192, 61, 65, 66])
-        self.assertEqual(len(set(text for group in parts for text in group)), 384)
+        self.assertEqual([len(group) for group in parts], [768, 245, 261, 262])
+        self.assertEqual(len(set(text for group in parts for text in group)), 1536)
 
 
 if __name__ == "__main__":
