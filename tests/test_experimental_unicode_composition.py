@@ -75,6 +75,20 @@ class InteractionAwareUnicodeEmbeddingTests(unittest.TestCase):
         full_result = full(codes)
         self.assertGreater((shuffled_result - full_result).abs().max().item(), 0.0)
 
+    def test_shuffle_never_moves_values_between_batch_examples(self):
+        values = torch.arange(2 * 5, dtype=torch.float32).reshape(2, 5, 1)
+        torch.manual_seed(19)
+        shuffled = InteractionAwareUnicodeEmbedding._shuffle_positions(values)
+        for batch_index in range(values.shape[0]):
+            self.assertTrue(torch.equal(
+                torch.sort(values[batch_index, :, 0]).values,
+                torch.sort(shuffled[batch_index, :, 0]).values,
+            ))
+        self.assertTrue(torch.equal(
+            torch.sort(values.reshape(-1)).values,
+            torch.sort(shuffled.reshape(-1)).values,
+        ))
+
     def test_rejects_non_unicode_and_surrogate_codes(self):
         model = InteractionAwareUnicodeEmbedding(d_model=8, interaction_rank=2)
         for value in (RAW_UNICODE_BASE - 1, RAW_UNICODE_BASE + 0xD800, RAW_UNICODE_BASE + 0x110000):
