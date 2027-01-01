@@ -55,6 +55,8 @@ jobs:
                   assert arm["post_growth_validation"]["bits_per_byte"] > 0
                   assert arm["tied_embedding_head_preserved"]
                   assert arm["optimizer_state_expanded"]
+                  assert arm["optimizer_state_prefix_preserved"]
+                  assert arm["optimizer_new_rows_zero_initialized"]
               assert arms["no-growth"]["added_tokens"] == 0
               assert arms["no-growth"]["new_embedding_update_l2"] == 0
           PY
