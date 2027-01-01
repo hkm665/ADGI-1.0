@@ -8,27 +8,29 @@ The current Unicode input representation is
 
 `e(high, middle, low) = E_h[high] + E_m[middle] + E_l[low]`.
 
-This is parameter-efficient, but the lookup stage itself has no explicit field-interaction term. The output objective, by contrast, factorizes Unicode prediction conditionally. The asymmetry motivates a controlled representation study; it does not prove that additive input embeddings are inadequate.
+An additive lookup has no explicit field-interaction term. The output objective already factorizes Unicode prediction conditionally. This asymmetry motivates a controlled representation study; it does not prove that additive input embeddings are inadequate.
 
 ## Candidate
 
-`adgi/experimental_unicode_composition.py` retains the exact additive residual and adds three low-rank pairwise products:
+`adgi/experimental_unicode_composition.py` retains the exact additive residual and adds:
 
-- (P_h(E_h) \odot P_m(E_m))
-- (P_h(E_h) \odot P_l(E_l))
-- (P_m(E_m) \odot P_l(E_l))
+- three low-rank pairwise products: (high,middle), (high,low), and (middle,low);
+- one low-rank joint triple product: high × middle × low;
+- separate learned residual scales for pairwise and triple contributions.
 
-The concatenated interaction features pass through one projection and a learned scalar residual scale. The rank bounds the interaction branch; no dense 1.1-million-row Unicode table or 17-by-256 pair table is allocated.
+All interaction paths share the field projections. Rank bounds interaction capacity; no dense Unicode table or Cartesian pair/triple table is allocated.
+
+The triple term is not assumed to be better. It is included to make the missing three-field interaction an explicit, testable hypothesis rather than silently assuming pairwise terms are sufficient.
 
 ## Experimental controls required before any quality claim
 
-1. Compare the existing additive embedding with this candidate on identical code sequences, model trunk, optimizer, initialization seed, data order, and training-token budget.
-2. Report total and trainable parameters, optimizer steps, wall time, peak memory, and actual executed operations. Do not call equal-width codepoints equal storage bytes.
-3. Include an interaction-disabled control with the same parameter inventory, and a shuffled-field interaction control to detect gains caused merely by extra capacity.
-4. Use document-disjoint train/validation/test partitions and multiple paired seeds.
-5. Report held-out next-code NLL and bits per original UTF-8 byte, separately for dictionary codes and Unicode fallback. Report codepoint exact accuracy and strict scalar validity separately.
+1. Compare additive, pairwise-only, and pairwise-plus-triple compositions on identical code sequences, model trunk, optimizer, initialization seed, data order, and training-token budget.
+2. Include parameter-matched controls in which interaction outputs are disabled or their inputs are independently shuffled. Report total/trainable parameters, optimizer steps, wall time, peak memory, and actual executed operations.
+3. Use document-disjoint train/validation/test partitions and multiple paired seeds.
+4. Report held-out next-code NLL and bits per original UTF-8 byte, separately for dictionary codes and Unicode fallback. Report codepoint exact accuracy and strict scalar validity separately.
+5. Keep codebook construction strictly within training/calibration data. Never use held-out text to admit dictionary entries.
 6. Do not integrate into the default Transformer unless gains are stable across seeds and language subsets without unacceptable compute or memory cost.
 
 ## Current evidence
 
-The focused tests check shape preservation, nonzero interaction contribution, gradient reachability, invalid scalar rejection, and rank-bounded parameter growth. They are correctness checks only. No training, compression gain, or language-quality gain is claimed.
+Focused tests check shape preservation, nonzero residual contribution, gradient reachability through pairwise and triple paths, invalid scalar rejection, and rank-bounded parameter growth. These are correctness checks only. No training, compression gain, or language-quality gain is claimed.
