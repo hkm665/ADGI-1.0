@@ -27,11 +27,14 @@ from scripts.experiment_bapl_post_growth_embedding_ablation import (
 def _target_matched_batch(tokenizer, texts, target_budget, device):
     rows = [tokenizer.encode(text, add_bos=True, add_eos=True) for text in texts]
     selected_rows = []
+    selected_texts = []
     total_targets = 0
     cursor = 0
     while total_targets < target_budget:
-        row = rows[cursor % len(rows)]
+        row_index = cursor % len(rows)
+        row = rows[row_index]
         selected_rows.append(row)
+        selected_texts.append(texts[row_index])
         total_targets += max(0, len(row) - 1)
         cursor += 1
         if cursor > 10000:
@@ -62,6 +65,7 @@ def _target_matched_batch(tokenizer, texts, target_budget, device):
         "target_positions_per_step": observed,
         "nonpad_input_tokens_per_step": int(mask.sum().item()),
         "padded_input_positions_per_step": int(ids.numel()),
+        "raw_utf8_bytes_per_step": sum(len(text.encode("utf-8")) for text in selected_texts),
     }
 
 
@@ -92,7 +96,7 @@ def _adapt(name, phrases, base, state_dict, optimizer_state, config,
         tokenizer, growth, target_budget, device
     )
     pre_adapt_new_rows = parameter[old_vocab:].detach().clone()
-    raw_bytes_per_step = sum(len(text.encode("utf-8")) for text in growth) * batch_stats["source_documents_repeated"] / len(growth)
+    raw_bytes_per_step = batch_stats["raw_utf8_bytes_per_step"]
     gradient_norms = []
     started = time.perf_counter()
     model.train()
