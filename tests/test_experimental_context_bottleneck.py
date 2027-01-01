@@ -129,6 +129,45 @@ class LearnedContextBottleneckTests(unittest.TestCase):
         self.assertIsNotNone(context.grad)
         self.assertGreater(context.grad.abs().sum().item(), 0.0)
 
+    def test_memory_gated_update_blends_old_and_candidate_memory(self):
+        memory = torch.randn(2, 3, 16)
+        context = torch.randn(2, 4, 16)
+        with torch.no_grad():
+            candidate = self.module.update_memory(
+                memory, context, query_mode="memory_conditioned"
+            )
+            gated = self.module.update_memory(
+                memory, context, query_mode="memory_gated"
+            )
+        self.assertEqual(tuple(gated.shape), (2, 3, 16))
+        self.assertTrue(torch.isfinite(gated).all())
+        self.assertFalse(torch.allclose(candidate, gated))
+
+    def test_memory_gated_update_trains_gate_and_both_memory_sources(self):
+        memory = torch.randn(1, 3, 16, requires_grad=True)
+        context = torch.randn(1, 4, 16, requires_grad=True)
+        updated = self.module.update_memory(
+            memory, context, query_mode="memory_gated"
+        )
+        updated.square().mean().backward()
+        self.assertIsNotNone(memory.grad)
+        self.assertGreater(memory.grad.abs().sum().item(), 0.0)
+        self.assertIsNotNone(context.grad)
+        self.assertGreater(context.grad.abs().sum().item(), 0.0)
+        for parameter in self.module.memory_update_gate.parameters():
+            self.assertIsNotNone(parameter.grad)
+            self.assertTrue(torch.isfinite(parameter.grad).all())
+            self.assertGreater(parameter.grad.abs().sum().item(), 0.0)
+
+    def test_update_modes_have_identical_parameter_counts(self):
+        # Modes are runtime choices on one module; the gate exists in every
+        # instance, avoiding a parameter-count confound in architecture studies.
+        other = LearnedContextBottleneck(d_model=16, num_slots=3, n_heads=4)
+        self.assertEqual(
+            sum(p.numel() for p in self.module.parameters()),
+            sum(p.numel() for p in other.parameters()),
+        )
+
     def test_recursive_update_rejects_unknown_query_mode(self):
         memory = torch.randn(1, 3, 16)
         context = torch.randn(1, 4, 16)
