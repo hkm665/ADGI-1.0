@@ -51,7 +51,11 @@ class LearnedContextBottleneckTests(unittest.TestCase):
         memory.square().mean().backward()
         self.assertIsNotNone(states.grad)
         self.assertGreater(states.grad.abs().sum().item(), 0.0)
-        for parameter in self.module.parameters():
+        for name, parameter in self.module.named_parameters():
+            if name.startswith("memory_update_gate."):
+                # This update-only gate is intentionally inactive in one-shot forward.
+                self.assertIsNone(parameter.grad)
+                continue
             self.assertIsNotNone(parameter.grad)
             self.assertTrue(torch.isfinite(parameter.grad).all())
 
