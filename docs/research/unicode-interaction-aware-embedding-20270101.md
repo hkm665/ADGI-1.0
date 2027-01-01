@@ -32,3 +32,25 @@ The controls share the same module structure and parameter count. They do not au
 ## Current evidence
 
 Focused tests check shape preservation, nonzero residual contribution, gradient reachability through pairwise and triple paths, parameter-count equality across ablation modes, control behavior, invalid scalar rejection, and rank-bounded parameter growth. These are correctness checks only. No training, compression gain, or language-quality gain is claimed.
+
+
+## Native training-path integration (opt-in)
+
+The native `FixedWidthCodeEmbedding` now accepts an optional interaction mode.
+`ADGINativeCodeLanguageModel` and `train_native_code_lm.py` expose this as
+`unicode_interaction_mode` / `--unicode-interaction-mode`, with
+`unicode_interaction_rank` / `--unicode-interaction-rank`.
+
+The default remains `additive`: no interaction module is instantiated, and
+legacy additive model parameter keys remain unchanged. The four research modes
+reuse the exact high/middle/low tables already owned by the native embedding;
+the conditional output objective can continue sharing those same high/middle
+tables. Checkpoints record non-default mode and rank in model_config so strict
+checkpoint reconstruction remains explicit.
+
+The `shuffled_control` path groups raw Unicode positions by each batch row
+(document sequence) before shuffling; it does not mix examples or documents.
+This is now connected to the actual native Transformer input path, but remains
+opt-in and is not the production default. Integration tests verify mode
+execution, finite embeddings, strict state-dict roundtrip, and shared-table
+identity. They do not establish a training-quality improvement.
