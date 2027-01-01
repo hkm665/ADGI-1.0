@@ -15,10 +15,12 @@ ARM_MODULES = {
     "attention": ("attention",),
     "ffn": ("feed_forward",),
     "joint": ("attention", "feed_forward"),
+    "joint_ffn_delta_010": ("attention", "feed_forward"),
     "joint_ffn_delta_025": ("attention", "feed_forward"),
+    "joint_ffn_delta_050": ("attention", "feed_forward"),
 }
 
-ARM_FFN_DELTA_MULTIPLIER = {"joint_ffn_delta_025": 0.25}
+ARM_FFN_DELTA_MULTIPLIER = {"joint_ffn_delta_010": 0.10, "joint_ffn_delta_025": 0.25, "joint_ffn_delta_050": 0.50}
 
 def _allowed_names(model, arm):
     if arm not in ARM_MODULES:
