@@ -40,15 +40,8 @@ class ChunkedDynamicCapacityFFNTests(unittest.TestCase):
         return residual + st * delta
 
     def _compare_all_gradients(self, use_checkpoint):
+        # _inputs resets the seed, so both graphs receive identical values.
         dense_args = self._inputs()
-        chunk_args = tuple(
-            value.detach().clone().requires_grad_(value.is_floating_point())
-            if value.is_floating_point() else value.clone()
-            for value in self._inputs()
-        )
-        # Reuse identical deterministic values, including the discrete mask.
-        dense_args = self._inputs()
-        torch.manual_seed(31415)
         chunk_args = self._inputs()
         dense_out = self._dense(dense_args)
         chunk_out = chunked_dynamic_capacity_swiglu_residual(
