@@ -12,6 +12,9 @@ except ImportError:
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
 
 from experiments.adgi_model_output.native_code_evaluation_contract import (
+    EVALUATOR_VERSION,
+    EVIDENCE_SCHEMA,
+    evaluation_config,
     evaluation_source_identity,
     trainer_source_for_report_schema,
 )
@@ -84,8 +87,8 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["shard_manifest_sha256"] = source_manifest_digest
             report["shard_sha256"] = {"test": test_shard_digest}
         report["test_evaluation_evidence"] = {
-            "schema": "adgi-native-code-test-evidence-v2",
-            "evaluator_version": "native-code-test-evaluator-v2",
+            "schema": EVIDENCE_SCHEMA,
+            "evaluator_version": EVALUATOR_VERSION,
             "runtime": {"device_type": "cpu", "torch_version": str(torch.__version__)},
             "evaluator_source": evaluation_source_identity(trainer_source_for_report_schema(schema)),
             "status": "inputs-preserved-replay-pending",
@@ -94,7 +97,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "codebook": {"file": evidence_codebook.name, "sha256": hashlib.sha256(evidence_codebook.read_bytes()).hexdigest()},
             "max_sequence_length": 16,
             "batch_size": 2,
-            "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "seed": 19, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
+            "evaluation_config": evaluation_config(schema, training_config, model_config),
             **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_manifest": {"file": source_manifest_path.name, "sha256": source_manifest_digest}, "source_shard_manifest_sha256": source_manifest_digest, "source_test_shard_sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest()}),
         }
         report_path = root / "training_report.json"
