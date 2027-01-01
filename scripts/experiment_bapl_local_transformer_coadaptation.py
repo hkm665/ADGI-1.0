@@ -15,7 +15,10 @@ ARM_MODULES = {
     "attention": ("attention",),
     "ffn": ("feed_forward",),
     "joint": ("attention", "feed_forward"),
+    "joint_ffn_delta_025": ("attention", "feed_forward"),
 }
+
+ARM_FFN_DELTA_MULTIPLIER = {"joint_ffn_delta_025": 0.25}
 
 def _allowed_names(model, arm):
     if arm not in ARM_MODULES:
@@ -83,6 +86,10 @@ def _adapt_arm(arm, phrases, base, config, base_state, optimizer_state,
     rng = random.Random(seed ^ 0xBA91)
     total_bytes = total_targets = total_inputs = 0
     grad_norms = {n: [] for n in allowed}
+    ffn_names = [n for n in allowed if ".feed_forward." in n]
+    ffn_delta_multiplier = ARM_FFN_DELTA_MULTIPLIER.get(arm, 1.0)
+    ffn_update_l2_total = 0.0
+    attention_update_l2_total = 0.0
     started = time.perf_counter()
     model.train()
     for _ in range(steps):
@@ -98,8 +105,19 @@ def _adapt_arm(arm, phrases, base, config, base_state, optimizer_state,
         for n in allowed:
             if params[n].grad is not None:
                 grad_norms[n].append(float(params[n].grad.norm().item()))
+        ffn_before = {n: params[n].detach().clone() for n in ffn_names}
+        attention_names = [n for n in allowed if ".attention." in n]
+        attention_before = {n: params[n].detach().clone() for n in attention_names}
         optimizer.step()
         with torch.no_grad():
+            # Scale the actual post-AdamW FFN parameter delta, not its gradient.
+            # Adam moments therefore remain comparable and are intentionally not scaled.
+            for n, before in ffn_before.items():
+                delta = params[n].detach() - before
+                ffn_update_l2_total += float(delta.norm().item())
+                params[n].copy_(before + ffn_delta_multiplier * delta)
+            for n, before in attention_before.items():
+                attention_update_l2_total += float((params[n].detach() - before).norm().item())
             emb[:old_vocab].copy_(old_rows)
             migrated["exp_avg"][:old_vocab].copy_(old_avg)
             migrated["exp_avg_sq"][:old_vocab].copy_(old_sq)
@@ -131,6 +149,9 @@ def _adapt_arm(arm, phrases, base, config, base_state, optimizer_state,
         "old_vocab_validation_after": _evaluate_old_vocab(model, base, heldout_texts, old_vocab, device),
         "new_embedding_update_l2": float((emb[old_vocab:].detach()-initial_allowed["token_embedding.weight"][old_vocab:]).norm().item()),
         "module_update_l2": {n: float((params[n].detach()-initial_allowed[n]).norm().item()) for n in allowed if n!="token_embedding.weight"},
+        "ffn_parameter_delta_multiplier": ffn_delta_multiplier,
+        "ffn_unscaled_step_delta_l2_sum": ffn_update_l2_total,
+        "attention_step_delta_l2_sum": attention_update_l2_total,
         "mean_gradient_norm": {n: sum(v)/len(v) if v else 0.0 for n,v in grad_norms.items()},
     }
 
@@ -156,7 +177,7 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32, batch_size
     if len({a["optimizer_step_at_adaptation_start"] for a in arms})!=1:
         raise AssertionError("optimizer ages differ across arms")
     return {
-        "schema":"adgi-bapl-local-transformer-coadaptation-v1","seed":seed,
+        "schema":"adgi-bapl-local-transformer-coadaptation-v2","seed":seed,
         "synthetic_only":True,"pretrained_weights_used":False,
         "data_roles":{"base_training":len(train),"candidate_mining_scoring":len(scoring),"adaptation":len(adaptation),"heldout":len(heldout),"document_sets_pairwise_disjoint":True},
         "model":{"layers":config.n_layers,"d_model":config.d_model,"heads":config.n_heads,"d_ff":config.d_ff},
