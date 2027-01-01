@@ -114,6 +114,19 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
     if torch.count_nonzero(migrated["exp_avg_sq"][old_vocab:]).item():
         raise AssertionError("new second moments must start at zero")
 
+    # Isolate the causal effect of new rows: freeze the Transformer and old
+    # vocabulary rows. The tied LM head remains tied, so new rows still receive
+    # both input-embedding and output-class gradients.
+    for model_parameter in model.parameters():
+        model_parameter.requires_grad_(False)
+    parameter.requires_grad_(True)
+    row_mask = torch.zeros_like(parameter)
+    row_mask[old_vocab:] = 1
+    parameter.register_hook(lambda gradient: gradient * row_mask)
+    preserved_old_rows = old_rows.clone()
+    preserved_old_avg = old_avg.clone()
+    preserved_old_avg_sq = old_avg_sq.clone()
+
     rng = random.Random(seed ^ 0xAD61)
     gradient_norms = []
     total_raw_bytes = total_target_positions = total_input_positions = 0
@@ -132,6 +145,13 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         (result["loss_sum"] / max(1, raw_bytes)).backward()
         gradient_norms.append(float(parameter.grad[old_vocab:].norm().item()))
         optimizer.step()
+        # AdamW has a parameter-wide step counter; restore the frozen prefix
+        # and its moments explicitly so neither momentum nor weight decay can
+        # move pre-existing representations.
+        with torch.no_grad():
+            parameter[:old_vocab].copy_(preserved_old_rows)
+            migrated["exp_avg"][:old_vocab].copy_(preserved_old_avg)
+            migrated["exp_avg_sq"][:old_vocab].copy_(preserved_old_avg_sq)
     elapsed = time.perf_counter() - started
     heldout = _evaluate(model, tokenizer, heldout_texts, device)
     return {
@@ -150,8 +170,12 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
             (parameter[old_vocab:].detach() - initial_new_rows).norm().item()
         ),
         "mean_new_embedding_gradient_norm": sum(gradient_norms) / len(gradient_norms),
-        "old_embedding_prefix_preserved": True,
-        "optimizer_prefix_preserved": True,
+        "adaptation_scope": "new_embedding_rows_only; transformer_and_old_rows_frozen",
+        "old_embedding_prefix_preserved": torch.equal(parameter[:old_vocab].detach(), preserved_old_rows),
+        "optimizer_prefix_preserved": (
+            torch.equal(migrated["exp_avg"][:old_vocab], preserved_old_avg)
+            and torch.equal(migrated["exp_avg_sq"][:old_vocab], preserved_old_avg_sq)
+        ),
         "new_optimizer_moments_zero_at_resize": True,
         "tied_embedding_head_preserved": model.lm_head.weight is parameter,
     }
@@ -264,6 +288,8 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
             "candidate mining and predictive scoring use deterministic 64-document samples from the designated scoring partition",
             "matched-control arm matches exact phrase byte-length multiset and nearest occurrence frequencies, not semantic value",
             "hybrid arm is selected by the sum of compression-gain and low-NLL ranks",
+            "adaptation updates only new embedding rows; Transformer and old rows are frozen",
+            "the tied output head shares new rows, so new-row gradients include input and output roles",
             "adaptation compute and token exposure can differ across policies",
         ],
     }
