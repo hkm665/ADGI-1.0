@@ -116,7 +116,8 @@ A research-only module now exists at `adgi/experimental_context_bottleneck.py`:
 - Batch rows are processed independently.
 - The API accepts contextual states only; it does not accept continuation targets, raw text, or a separate payload channel.
 - The module is not connected to the production/native language-model path and does not change default model behavior.
-- `update_memory(previous_memory, new_context_states)` now concatenates prior fixed-slot memory with newly available context and recompresses to the same slot count. It does not mutate either input and supports repeated updates.
+- `update_memory(previous_memory, new_context_states)` concatenates prior fixed-slot memory with newly available context and recompresses to the same slot count. It does not mutate either input and supports repeated updates.
+- Recursive updates now expose a controlled query-strategy ablation: `query_mode="static"` retains the original learned global slot queries; `query_mode="memory_conditioned"` uses the previous memory slots as the next update's queries. The latter gives each slot a state-dependent query anchor across updates, which may help preserve slot identity, but can also entrench earlier allocation errors or make new information harder to incorporate. Neither outcome is established yet.
 - The update API validates shape, batch, device, dtype, and optional new-context masks. Prior memory slots are always readable; masked new-context positions are excluded.
 - Repeated updates can accumulate information loss. Fixed output shape is not evidence that earlier facts remain recoverable.
 
@@ -125,3 +126,17 @@ Focused tests in `tests/test_experimental_context_bottleneck.py` cover output sh
 The initial one-shot bottleneck test suite passed in dedicated GitHub Actions run [53109807718](https://github.com/hkm665/ADGI-1.0/actions/runs/53109807718). The recursive-update implementation and its 5 additional tests passed in [53109934850](https://github.com/hkm665/ADGI-1.0/actions/runs/53109934850): 12 tests ran, all successful. This validates interface behavior, shape preservation, mask handling, batch isolation, and gradient flow, but does not test factual retention across repeated updates. The module still does not implement serialization, quantization, exact byte-budget enforcement, or a training objective. It therefore makes no compression-ratio, memory-saving, speed, or language-quality claim.
 
 The caller-side causal contract remains essential: only pass a context span ending before the prediction target. The module cannot infer or verify the temporal meaning of arbitrary hidden-state tensors.
+
+
+## Recursive update query-strategy ablation (2027-01-01)
+
+The recursive update interface now supports two query strategies under the same compressor weights and fixed slot count:
+
+1. **Static queries**: every update uses the same learned global slot queries. This is the original implementation and remains the default for backward compatibility.
+2. **Memory-conditioned queries**: the previous memory vectors are used as the queries when recompressing previous memory plus new context. This creates a recurrent, slot-specific query anchor. It is a distinct mechanism, not a free improvement: it may stabilize slot roles, but may also lock in stale allocations or reduce plasticity for newly arriving information.
+
+Focused tests verify that the two paths are behaviorally distinct, memory-conditioned gradients reach both old memory and new context, and unknown query modes are rejected. These are interface/gradient tests only. They do not show that either strategy remembers facts, handles contradictory updates, or outperforms a full-history baseline. The default remains static until a trained, controlled retention study provides evidence.
+
+### Required next experiment before selecting a strategy
+
+Train both strategies from the same initialization and on identical sequential context streams. Use document-disjoint held-out sequences with facts introduced at known update indices, distractor-only updates, explicit later corrections, and delayed probes. Keep slot count, model width, optimizer steps, training tokens, and serialized memory budget matched. Compare exact retrieval accuracy by fact age, update count, correction adoption, false recall, and new-fact acquisition. Include full-history, static-query, memory-conditioned-query, fixed-window, and random-slot controls. Measure actual serialized bytes and update FLOPs/latency. Report paired per-seed deltas and confidence intervals. Until the compressor is trained on approved real data, synthetic streams are diagnostic only and cannot support a language-capability claim.
