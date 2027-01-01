@@ -53,7 +53,7 @@ class ThreePolicyDisjointTests(unittest.TestCase):
         self.assertEqual(result["adaptation_scope"],
             "tied; transformer_and_old_rows_frozen")
         self.assertTrue(result["old_embedding_prefix_preserved"])
-        self.assertTrue(result["optimizer_prefix_preserved"])
+        self.assertTrue(result["optimizer_prefix_unchanged_during_adaptation"])
         self.assertTrue(result["tied_embedding_head_preserved"])
         self.assertGreater(result["new_embedding_update_l2"], 0.0)
         self.assertGreater(result["mean_new_embedding_gradient_norm"], 0.0)
