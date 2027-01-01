@@ -51,12 +51,49 @@ class ThreePolicyDisjointTests(unittest.TestCase):
             seed=seed, steps=2, batch_size=2, lr=1e-3, device="cpu",
         )
         self.assertEqual(result["adaptation_scope"],
-            "new_embedding_rows_only; transformer_and_old_rows_frozen")
+            "tied; transformer_and_old_rows_frozen")
         self.assertTrue(result["old_embedding_prefix_preserved"])
         self.assertTrue(result["optimizer_prefix_preserved"])
         self.assertTrue(result["tied_embedding_head_preserved"])
         self.assertGreater(result["new_embedding_update_l2"], 0.0)
         self.assertGreater(result["mean_new_embedding_gradient_norm"], 0.0)
+
+    def test_input_only_and_output_only_adaptation_are_isolated_and_matched(self):
+        seed = 2718
+        base = BoundaryAwarePhraseTokenizer()
+        config = NativeTransformerConfig(
+            vocab_size=base.vocab_size, d_model=16, n_layers=1,
+            n_heads=2, n_kv_heads=1, d_ff=32, max_seq_len=64,
+            dropout=0.0, tie_embeddings=True,
+        )
+        model = build_model(config)
+        optimizer, _ = _train_minibatches(
+            model, base, ["模型预测结果。", "系统读取上下文。"],
+            steps=1, batch_size=2, lr=1e-3, seed=seed, device="cpu",
+        )
+        state = {key: value.detach().clone() for key, value in model.state_dict().items()}
+        optimizer_state = copy.deepcopy(optimizer.state_dict())
+        common = dict(
+            name="directional", phrases=["模型"], base=base, config=config,
+            base_state=state, optimizer_state=optimizer_state,
+            adaptation_texts=["模型预测结果。", "模型读取上下文。"],
+            heldout_texts=["模型预测结果。"], seed=seed, steps=2,
+            batch_size=2, lr=1e-3, device="cpu",
+        )
+        input_result = _adapt_policy(**common, adaptation_mode="input-only")
+        output_result = _adapt_policy(**common, adaptation_mode="output-only")
+        self.assertEqual(input_result["adaptation_target_positions_total"],
+            output_result["adaptation_target_positions_total"])
+        self.assertEqual(input_result["adaptation_raw_utf8_bytes_total"],
+            output_result["adaptation_raw_utf8_bytes_total"])
+        for result, mode in ((input_result, "input-only"), (output_result, "output-only")):
+            self.assertEqual(result["adaptation_mode"], mode)
+            self.assertTrue(result["input_output_rows_initially_equal"])
+            self.assertTrue(result["old_embedding_prefix_preserved"])
+            self.assertTrue(result["old_output_prefix_preserved"])
+            self.assertGreater(result["new_embedding_update_l2"], 0.0)
+            self.assertGreater(result["mean_new_embedding_gradient_norm"], 0.0)
+            self.assertFalse(result["tied_embedding_head_preserved"])
 
     def test_fixed_policy_candidates_must_have_valid_predictive_scores(self):
         rows = [
