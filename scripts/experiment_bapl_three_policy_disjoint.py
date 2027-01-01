@@ -200,11 +200,15 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         "adaptation_scope": f"{adaptation_mode}; transformer_and_old_rows_frozen",
         "old_embedding_prefix_preserved": torch.equal(parameter[:old_vocab].detach(), old_rows),
         "old_output_prefix_preserved": torch.equal(model.lm_head.weight[:old_vocab].detach(), old_rows if adaptation_mode == "tied" else base_state["lm_head.weight"]),
-        "optimizer_prefix_preserved": (
+        "optimizer_prefix_unchanged_during_adaptation": (
             ("exp_avg" not in migrated or (
                 torch.equal(migrated["exp_avg"][:old_vocab], preserved_old_avg)
                 and torch.equal(migrated["exp_avg_sq"][:old_vocab], preserved_old_avg_sq)
             ))
+        ),
+        "optimizer_state_initialization": (
+            "inherited_full_state" if adaptation_mode == "tied"
+            else "fresh_zero_moments_with_inherited_step_age"
         ),
         "new_optimizer_moments_zero_at_resize": bool(
             torch.count_nonzero(migrated["exp_avg"][old_vocab:]).item() == 0
