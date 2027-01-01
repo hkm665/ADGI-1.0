@@ -110,7 +110,25 @@ if torch is not None:
                 middle = torch.bitwise_and(torch.bitwise_right_shift(scalar, 8), 0xFF)
                 low = torch.bitwise_and(scalar, 0xFF)
                 if self.unicode_interaction is not None:
-                    result[raw] = self.unicode_interaction(flat[raw])
+                    if self.unicode_interaction.interaction_mode == "shuffled_control":
+                        # Preserve batch/document and sequence axes so the
+                        # shuffled control cannot exchange fields across docs.
+                        shaped_codes = codes.reshape(-1, codes.shape[-1]) if codes.ndim >= 2 else codes.reshape(1, -1)
+                        shaped_raw = raw.reshape_as(shaped_codes)
+                        shaped_result = torch.zeros(
+                            (*shaped_codes.shape, self.d_model),
+                            device=flat.device,
+                            dtype=self.special_embedding.weight.dtype,
+                        )
+                        for row_index in range(shaped_codes.shape[0]):
+                            positions = shaped_raw[row_index].nonzero(as_tuple=False).flatten()
+                            if positions.numel():
+                                selected = shaped_codes[row_index].index_select(0, positions).unsqueeze(0)
+                                composed = self.unicode_interaction(selected).squeeze(0)
+                                shaped_result[row_index, positions] = composed
+                        result[raw] = shaped_result.reshape(-1, self.d_model)[raw]
+                    else:
+                        result[raw] = self.unicode_interaction(flat[raw])
                 else:
                     result[raw] = (
                         self.unicode_high_embedding(high)
