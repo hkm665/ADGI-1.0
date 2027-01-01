@@ -62,3 +62,21 @@ will incur.
   separate memory problem.
 - No OASST1, external pretrained weights, NativeTransformer integration,
   default-path change, merge, or deployment is included.
+
+## Exact dimension-chunked SwiGLU reference
+
+The branch now also contains `adgi/chunked_dynamic_capacity_ffn.py`.
+It groups rows by the supported nested-prefix capacity, chunks the input
+projection coordinates, sums each partial gate/up projection across the full
+active input width, then applies SiLU and the gate/up product exactly once.
+Only after the complete hidden state exists does it chunk the down-projection
+output coordinates. This ordering preserves cross-window interactions and
+the ordinary autograd gradient graph.
+
+The reference can optionally checkpoint each input-projection partial to trade
+recomputation for fewer saved intermediates. This is distinct from parameter
+offload: all model weights remain resident on their current device. It bounds
+projection workspace but does not solve weight/gradient/optimizer-state
+residency. Dense-vs-chunked tests compare forward outputs and gradients for
+residual, input, gate/up/down weights, and the straight-through mask, including
+the checkpointed path. These are CPU correctness tests, not GPU speed claims.
