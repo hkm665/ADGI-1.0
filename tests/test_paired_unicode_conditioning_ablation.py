@@ -10,6 +10,7 @@ except ImportError:
 
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE,
+    RAW_UNICODE_BASE,
     FixedWidthNaturalLanguageCodec,
     InformationUnit,
 )
@@ -64,6 +65,43 @@ class PairedUnicodeConditioningAblationTests(unittest.TestCase):
             model.objective.middle_context,
             model.encoder.code_embedding.unicode_mid_embedding,
         )
+
+    def test_conditioning_gradients_are_confined_to_conditional_prefix_path(self):
+        dictionary_codes = [DICTIONARY_CODE_BASE + 1]
+        target = torch.tensor([[RAW_UNICODE_BASE + ord("🙂")]], dtype=torch.long)
+        hidden = torch.zeros((1, 1, 8), dtype=torch.float32)
+
+        models = {}
+        for label, conditional in (("conditional", True), ("independent", False)):
+            models[label] = ADGINativeCodeLanguageModel(
+                dictionary_codes=dictionary_codes,
+                d_model=8,
+                n_heads=2,
+                n_layers=1,
+                ff_dim=16,
+                dropout=0.0,
+                max_sequence_length=8,
+                causal=True,
+                conditional_unicode=conditional,
+                share_unicode_context_embeddings=True,
+            )
+            result = models[label].objective(hidden, target)
+            result["loss"].backward()
+
+        conditional_embedding = models["conditional"].encoder.code_embedding
+        independent_embedding = models["independent"].encoder.code_embedding
+        self.assertIsNotNone(conditional_embedding.unicode_high_embedding.weight.grad)
+        self.assertIsNotNone(conditional_embedding.unicode_mid_embedding.weight.grad)
+        self.assertGreater(
+            conditional_embedding.unicode_high_embedding.weight.grad.abs().sum().item(),
+            0.0,
+        )
+        self.assertGreater(
+            conditional_embedding.unicode_mid_embedding.weight.grad.abs().sum().item(),
+            0.0,
+        )
+        self.assertIsNone(independent_embedding.unicode_high_embedding.weight.grad)
+        self.assertIsNone(independent_embedding.unicode_mid_embedding.weight.grad)
 
     def test_tiny_paired_run_trains_both_arms_and_replays_test_metrics(self):
         codec = FixedWidthNaturalLanguageCodec([
