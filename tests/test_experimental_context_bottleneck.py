@@ -105,6 +105,36 @@ class LearnedContextBottleneckTests(unittest.TestCase):
         self.assertIsNotNone(context.grad)
         self.assertGreater(context.grad.abs().sum().item(), 0.0)
 
+    def test_memory_conditioned_query_mode_uses_prior_memory_as_slot_queries(self):
+        memory = torch.randn(2, 3, 16)
+        context = torch.randn(2, 4, 16)
+        with torch.no_grad():
+            static = self.module.update_memory(memory, context, query_mode="static")
+            conditioned = self.module.update_memory(
+                memory, context, query_mode="memory_conditioned"
+            )
+        self.assertEqual(tuple(conditioned.shape), (2, 3, 16))
+        self.assertTrue(torch.isfinite(conditioned).all())
+        self.assertFalse(torch.allclose(static, conditioned))
+
+    def test_memory_conditioned_query_mode_preserves_gradient_to_query_state(self):
+        memory = torch.randn(1, 3, 16, requires_grad=True)
+        context = torch.randn(1, 4, 16, requires_grad=True)
+        updated = self.module.update_memory(
+            memory, context, query_mode="memory_conditioned"
+        )
+        updated.square().mean().backward()
+        self.assertIsNotNone(memory.grad)
+        self.assertGreater(memory.grad.abs().sum().item(), 0.0)
+        self.assertIsNotNone(context.grad)
+        self.assertGreater(context.grad.abs().sum().item(), 0.0)
+
+    def test_recursive_update_rejects_unknown_query_mode(self):
+        memory = torch.randn(1, 3, 16)
+        context = torch.randn(1, 4, 16)
+        with self.assertRaisesRegex(ValueError, "query_mode"):
+            self.module.update_memory(memory, context, query_mode="future-aware")
+
     def test_recursive_update_rejects_incompatible_state(self):
         memory = torch.randn(2, 4, 16)
         context = torch.randn(2, 4, 16)
