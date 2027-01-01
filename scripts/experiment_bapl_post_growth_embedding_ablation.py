@@ -95,22 +95,29 @@ def _train_steps(model, tokenizer, texts, *, steps, lr, device):
     return optimizer, time.perf_counter() - started
 
 
-def _continue_arm(name, base_state, base_config, base_tokenizer, grown_tokenizer,
-                  train_texts, validation_texts, growth_texts, *, seed, steps,
+def _continue_arm(name, base_state, base_optimizer_state, base_config, base_tokenizer, grown_tokenizer,
+                  validation_texts, growth_texts, *, seed, steps,
                   lr, init_mode, device):
     torch.manual_seed(seed + {"no-growth": 0, "random": 1, "compositional": 2}[name])
     model = build_model(base_config).to(device)
     model.load_state_dict(copy.deepcopy(base_state))
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+    optimizer.load_state_dict(copy.deepcopy(base_optimizer_state))
 
     old_vocab = base_tokenizer.vocab_size
     old_rows = model.token_embedding.weight.detach().clone()
     added = 0
+    old_rows_preserved_at_resize = True
     if name != "no-growth":
         if grown_tokenizer.vocab_size <= old_vocab:
             raise AssertionError("fixed extension candidate set added no vocabulary rows")
         added = grown_tokenizer.vocab_size - old_vocab
         model.resize_token_embeddings(grown_tokenizer.vocab_size, optimizer=optimizer)
+        old_rows_preserved_at_resize = torch.equal(
+            model.token_embedding.weight[:old_vocab].detach(), old_rows
+        )
+        if not old_rows_preserved_at_resize:
+            raise AssertionError("vocabulary resize changed pre-existing embedding rows")
         if init_mode == "compositional":
             with torch.no_grad():
                 for offset, phrase in enumerate(grown_tokenizer.phrases[ len(base_tokenizer.phrases): ]):
@@ -157,7 +164,7 @@ def _continue_arm(name, base_state, base_config, base_tokenizer, grown_tokenizer
         "mean_new_embedding_gradient_norm": (
             sum(gradient_norms) / len(gradient_norms) if gradient_norms else 0.0
         ),
-        "old_embedding_rows_preserved_at_resize": True,
+        "old_embedding_rows_preserved_at_resize": old_rows_preserved_at_resize,
         "tied_embedding_head_preserved": model.lm_head.weight is model.token_embedding.weight,
         "optimizer_state_expanded": (
             not added or tuple(optimizer.state[parameter]["exp_avg"].shape) == tuple(parameter.shape)
@@ -188,21 +195,21 @@ def run_experiment(*, seed=1729, pretrain_steps=32, continuation_steps=32,
         dropout=0.0, tie_embeddings=True,
     )
     base_model = build_model(config).to(device)
-    _, pretrain_seconds = _train_steps(
+    base_optimizer, pretrain_seconds = _train_steps(
         base_model, base_tokenizer, train, steps=pretrain_steps, lr=lr, device=device
     )
     base_state = {key: value.detach().clone() for key, value in base_model.state_dict().items()}
     pre_growth_validation = _evaluate(base_model, base_tokenizer, validation, device)
 
     arms = [
-        _continue_arm("no-growth", base_state, config, base_tokenizer, grown_tokenizer,
-                      train, validation, growth, seed=seed, steps=continuation_steps,
+        _continue_arm("no-growth", base_state, base_optimizer.state_dict(), config, base_tokenizer, grown_tokenizer,
+                      validation, growth, seed=seed, steps=continuation_steps,
                       lr=lr, init_mode="none", device=device),
-        _continue_arm("random", base_state, config, base_tokenizer, grown_tokenizer,
-                      train, validation, growth, seed=seed, steps=continuation_steps,
+        _continue_arm("random", base_state, base_optimizer.state_dict(), config, base_tokenizer, grown_tokenizer,
+                      validation, growth, seed=seed, steps=continuation_steps,
                       lr=lr, init_mode="random", device=device),
-        _continue_arm("compositional", base_state, config, base_tokenizer, grown_tokenizer,
-                      train, validation, growth, seed=seed, steps=continuation_steps,
+        _continue_arm("compositional", base_state, base_optimizer.state_dict(), config, base_tokenizer, grown_tokenizer,
+                      validation, growth, seed=seed, steps=continuation_steps,
                       lr=lr, init_mode="compositional", device=device),
     ]
     if not all(item["old_embedding_rows_preserved_at_resize"] and
