@@ -82,6 +82,9 @@ def _train_minibatches(model, tokenizer, texts, *, steps, batch_size, lr, seed, 
         batch_texts = [texts[index] for index in indices]
         ids, mask, labels = _batch(tokenizer, batch_texts, device)
         raw_bytes = sum(len(text.encode("utf-8")) for text in batch_texts)
+        total_raw_bytes += raw_bytes
+        total_target_positions += int(labels[:, 1:].ne(-100).sum().item())
+        total_input_positions += int(mask.sum().item())
         optimizer.zero_grad(set_to_none=True)
         result = model(ids, attention_mask=mask, labels=labels)
         (result["loss_sum"] / max(1, raw_bytes)).backward()
@@ -120,6 +123,7 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
 
     rng = random.Random(seed ^ 0xAD61)
     gradient_norms = []
+    total_raw_bytes = total_target_positions = total_input_positions = 0
     started = time.perf_counter()
     model.train()
     for _ in range(steps):
@@ -140,7 +144,10 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         "phrase_utf8_lengths": [len(phrase.encode("utf-8")) for phrase in phrases],
         "adaptation_steps": steps,
         "adaptation_batch_size": batch_size,
-        "adaptation_raw_utf8_bytes_per_step": sum(len(text.encode("utf-8")) for text in adaptation_texts[:batch_size]),
+        "adaptation_raw_utf8_bytes_total": total_raw_bytes,
+        "adaptation_raw_utf8_bytes_per_step_mean": total_raw_bytes / steps,
+        "adaptation_target_positions_total": total_target_positions,
+        "adaptation_nonpad_input_positions_total": total_input_positions,
         "adaptation_seconds": round(elapsed, 6),
         "heldout": heldout,
         "new_embedding_update_l2": float(
