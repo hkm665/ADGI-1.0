@@ -64,6 +64,9 @@ jobs:
                   assert a["new_embedding_moments_zero_at_resize"]
                   assert a["adaptation_steps"]==32
                   assert a["heldout"]["bits_per_byte"]>0
+                  assert a["old_vocab_validation_before"]["target_positions"]==a["old_vocab_validation_after"]["target_positions"]
+                  assert a["old_vocab_validation_before"]["old_vocab_only_bits_per_byte"]>0
+                  assert a["old_vocab_validation_after"]["old_vocab_only_bits_per_byte"]>0
           PY
       - name: Upload five-seed results
         uses: actions/upload-artifact@v4
