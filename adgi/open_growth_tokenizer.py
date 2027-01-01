@@ -474,14 +474,15 @@ def _candidate_gain_upper_bound(
     metadata_delta: int,
     *,
     consume_work,
+    document_length_counts: Mapping[int, int] | None = None,
 ) -> int:
     """Return a safe net-gain upper bound without scanning document contents.
 
     A document of N bytes can contain at most floor(N / phrase_bytes) disjoint
     matches. Isolated current-tokenizer encoding upper-bounds the token savings
     per occurrence; contextual longest-match interactions can only reduce it.
-    This per-document bound is tighter than a single corpus-wide bound while
-    remaining cheap for pre-KMP pruning.
+    A precomputed document-length histogram preserves the exact per-document
+    sum while avoiding a full document-list pass for every distinct candidate.
     """
     phrase.decode("utf-8", errors="strict")
     isolated_token_count = _token_count_with_tokenizer_bytes(
@@ -491,9 +492,14 @@ def _candidate_gain_upper_bound(
     if not phrase:
         return -metadata_delta
     max_occurrences = 0
-    for document in document_bytes:
-        consume_work(1)
-        max_occurrences += len(document) // len(phrase)
+    if document_length_counts is None:
+        for document in document_bytes:
+            consume_work(1)
+            max_occurrences += len(document) // len(phrase)
+    else:
+        for document_length, document_count in document_length_counts.items():
+            consume_work(1)
+            max_occurrences += document_count * (document_length // len(phrase))
     max_stream_savings = max(0, isolated_token_count - 1) * max_occurrences * 8
     return max_stream_savings - metadata_delta
 
@@ -601,6 +607,13 @@ def _mine_phrases(
         for data in document_bytes
     ]
     current_cost = sum(current_document_stream_bytes) + current_metadata_size
+    # This histogram is exact: sum(count * floor(document_bytes / phrase_bytes))
+    # equals the original per-document loop for every candidate byte length.
+    document_length_counts: dict[int, int] = {}
+    for document in document_bytes:
+        consume_work(1)
+        document_length_counts[len(document)] = document_length_counts.get(len(document), 0) + 1
+    upper_occurrence_cache: dict[int, int] = {}
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
         candidates = _suffix_automaton_candidates(
@@ -652,6 +665,7 @@ def _mine_phrases(
                     current_tokenizer,
                     metadata_delta,
                     consume_work=consume_work,
+                    document_length_counts=document_length_counts,
                 )
                 upper_gain_cache[phrase] = upper_gain
             if enable_pruning and (
