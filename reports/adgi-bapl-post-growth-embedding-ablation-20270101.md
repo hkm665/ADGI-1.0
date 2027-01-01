@@ -62,3 +62,10 @@ Do not change the default tokenizer or initializer based on this run. Next isola
 ## Scope
 
 Synthetic data only. No OASST1 access, download, preparation, or training. No default tokenizer switch, merge, deployment, or release is authorized.
+
+
+## Source audit of candidate objective
+
+A follow-up inspection of `_mine_phrases` confirms that greedy selection maximizes net reduction in the current serialized stream cost plus tokenizer metadata cost. It does not estimate Transformer loss reduction, downstream predictive utility, or representation quality. Thus a repeated fragment can be selected whenever it saves serialized bytes, even if it is not a useful learned lexical unit. This is an objective mismatch, not evidence of a bug in the exact serialization-cost calculation.
+
+The next algorithm comparison should therefore test whether compression-selected phrases outperform a vocabulary-size- and phrase-length-matched candidate set on independent held-out model BPB. Do not add hard-coded language-specific or semantic ID partitions as a shortcut; candidate utility should be measured as a learned-model outcome.
