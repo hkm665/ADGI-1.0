@@ -9,17 +9,27 @@ import torch.nn.functional as F
 
 
 def token_byte_boundaries(tokenizer, text: str) -> tuple[list[int], dict[int, int]]:
-    """Return token IDs and exact UTF-8 byte-offset -> token-boundary mapping."""
+    """Return exact UTF-8 byte offsets at greedy-token boundaries.
+
+    Byte-fallback IDs are accumulated as raw bytes; decoding each fallback
+    token independently is invalid for multibyte UTF-8 characters.
+    """
     if not isinstance(text, str):
         raise TypeError("text must be str")
     token_ids = tokenizer.encode(text, add_bos=False, add_eos=False)
     raw = text.encode("utf-8")
     boundaries = {0: 0}
     cursor = 0
+    base_vocab = tokenizer.BASE_VOCAB_SIZE
     for token_index, token_id in enumerate(token_ids, start=1):
-        piece = tokenizer.decode([token_id], errors="strict").encode("utf-8")
+        if 4 <= token_id < base_vocab:
+            piece = bytes((token_id - 4,))
+        elif token_id >= base_vocab:
+            piece = tokenizer.phrases[token_id - base_vocab]
+        else:
+            raise ValueError("unexpected special token in content-only token stream")
         if not piece or raw[cursor:cursor + len(piece)] != piece:
-            raise ValueError("token decoding does not reproduce source bytes")
+            raise ValueError("token stream does not reproduce source bytes")
         cursor += len(piece)
         boundaries[cursor] = token_index
     if cursor != len(raw):
