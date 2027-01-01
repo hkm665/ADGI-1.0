@@ -94,17 +94,13 @@ def chunked_dynamic_capacity_swiglu_residual(
     output_chunk_size: int | None = None,
     use_checkpoint: bool = False,
 ):
-    """Chunk exact dynamic-capacity SwiGLU over input and output dimensions.
+    """Exact dense-equivalent chunked SwiGLU for straight-through masks.
 
-    Args use the same shapes as compact_st_swiglu_residual:
-      residual, ffn_input, hard_mask, st_mask: [..., R]
-      gate_weight/up_weight: [H, R]
-      down_weight: [R, H]
-
-    input_chunk_size bounds the input-projection GEMM width. Partial gate/up
-    projections are summed before SiLU, so cross-chunk interactions are kept.
-    output_chunk_size bounds each down-projection output width. The optimizer
-    must still be stepped only once after the complete logical training batch.
+    All logical input coordinates participate in the projection loop, even
+    when their hard forward mask is zero. This is required because the
+    straight-through estimator must retain gradients for currently inactive
+    coordinates so that capacity can grow. Chunking bounds projection
+    workspace without changing that gradient contract.
     """
     if torch is None:
         raise RuntimeError("PyTorch is required") from _TORCH_IMPORT_ERROR
@@ -117,42 +113,26 @@ def chunked_dynamic_capacity_swiglu_residual(
     _validate(residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask)
 
     width = residual.shape[-1]
-    flat_residual = residual.reshape(-1, width)
-    flat_input = ffn_input.reshape(-1, width)
-    flat_hard = hard_mask.reshape(-1, width)
-    flat_st = st_mask.reshape(-1, width)
-    active_counts = flat_hard.sum(dim=-1)
-    output = flat_residual
+    # Do not slice to the active hard prefix: doing so would silently erase
+    # dL/d(st_mask) for inactive coordinates and prevent the router from
+    # learning to expand capacity. Forward values remain exactly hard-masked.
+    masked_input = ffn_input.reshape(-1, width) * st_mask.reshape(-1, width)
+    gate = _chunked_linear_sum(
+        masked_input, gate_weight, input_chunk_size,
+        use_checkpoint=use_checkpoint,
+    )
+    up = _chunked_linear_sum(
+        masked_input, up_weight, input_chunk_size,
+        use_checkpoint=use_checkpoint,
+    )
+    hidden = F.silu(gate) * up
 
-    for active_width in (width // 4, width // 2, 3 * width // 4):
-        rows = (active_counts == active_width).nonzero(as_tuple=False).flatten()
-        if rows.numel() == 0:
-            continue
-        x = flat_input.index_select(0, rows)[:, :active_width]
-        mask_in = flat_st.index_select(0, rows)[:, :active_width]
-        x = x * mask_in
-
-        gate = _chunked_linear_sum(
-            x, gate_weight[:, :active_width], input_chunk_size,
-            use_checkpoint=use_checkpoint,
-        )
-        up = _chunked_linear_sum(
-            x, up_weight[:, :active_width], input_chunk_size,
-            use_checkpoint=use_checkpoint,
-        )
-        hidden = F.silu(gate) * up
-
-        down_chunks = []
-        for start in range(0, width, output_chunk_size):
-            stop = min(start + output_chunk_size, width)
-            down_chunks.append(F.linear(hidden, down_weight[start:stop, :]))
-        delta = torch.cat(down_chunks, dim=-1)
-        residual_rows = flat_residual.index_select(0, rows)
-        mask_out = flat_st.index_select(0, rows)
-        updated_rows = residual_rows + mask_out * delta
-        output = output.index_copy(0, rows, updated_rows)
-
-    return output.reshape_as(residual)
+    down_chunks = []
+    for start in range(0, width, output_chunk_size):
+        stop = min(start + output_chunk_size, width)
+        down_chunks.append(F.linear(hidden, down_weight[start:stop, :]))
+    delta = torch.cat(down_chunks, dim=-1).reshape_as(residual)
+    return residual + st_mask * delta
 
 
 __all__ = ["chunked_dynamic_capacity_swiglu_residual"]
