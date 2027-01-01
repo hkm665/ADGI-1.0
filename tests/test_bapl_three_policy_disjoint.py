@@ -80,8 +80,13 @@ class ThreePolicyDisjointTests(unittest.TestCase):
             heldout_texts=["模型预测结果。"], seed=seed, steps=2,
             batch_size=2, lr=1e-3, device="cpu",
         )
+        tied_result = _adapt_policy(**common, adaptation_mode="tied")
         input_result = _adapt_policy(**common, adaptation_mode="input-only")
         output_result = _adapt_policy(**common, adaptation_mode="output-only")
+        self.assertEqual(tied_result["optimizer_step_at_adaptation_start"],
+            input_result["optimizer_step_at_adaptation_start"])
+        self.assertEqual(tied_result["optimizer_step_at_adaptation_start"],
+            output_result["optimizer_step_at_adaptation_start"])
         self.assertEqual(input_result["adaptation_target_positions_total"],
             output_result["adaptation_target_positions_total"])
         self.assertEqual(input_result["adaptation_raw_utf8_bytes_total"],
