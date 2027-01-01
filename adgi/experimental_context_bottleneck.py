@@ -103,15 +103,80 @@ if torch is not None:
                 raise ValueError("each context row must contain at least one readable position")
 
             memory_queries = self.slot_queries.expand(batch, -1, -1)
+            normalized_context = self.input_norm(context_states)
             memory, _ = self.cross_attention(
                 query=self.query_norm(memory_queries),
-                key=self.input_norm(context_states),
-                value=self.input_norm(context_states),
+                key=normalized_context,
+                value=normalized_context,
                 key_padding_mask=~valid,
                 need_weights=False,
             )
             memory = self.output_norm(memory + memory_queries)
             return memory + self.feed_forward(memory)
+
+        def update_memory(self, previous_memory, new_context_states, *, valid_mask=None):
+            """Update a fixed-size memory using only prior memory and new context.
+
+            The previous memory is treated as readable state, concatenated with
+            the newly available contextual states, then compressed back to the
+            same number of slots. Callers must ensure new_context_states contain
+            no information from the continuation target being predicted.
+
+            This is a functional update: inputs are not mutated. Repeated
+            updates are supported, but information retention over many updates
+            is not guaranteed and must be measured separately.
+            """
+            if not isinstance(previous_memory, torch.Tensor):
+                raise TypeError("previous_memory must be a torch.Tensor")
+            if previous_memory.ndim != 3:
+                raise ValueError("previous_memory must have [batch, slots, width] shape")
+            if tuple(previous_memory.shape[1:]) != (self.num_slots, self.d_model):
+                raise ValueError(
+                    "previous_memory slot count and width must match this bottleneck"
+                )
+            if not isinstance(new_context_states, torch.Tensor):
+                raise TypeError("new_context_states must be a torch.Tensor")
+            if new_context_states.ndim != 3:
+                raise ValueError(
+                    "new_context_states must have [batch, length, width] shape"
+                )
+            if new_context_states.shape[0] != previous_memory.shape[0]:
+                raise ValueError("previous_memory and new context batch sizes must match")
+            if new_context_states.shape[1] <= 0:
+                raise ValueError("new context length must be non-empty")
+            if new_context_states.shape[2] != self.d_model:
+                raise ValueError(f"new context width must equal d_model={self.d_model}")
+            if previous_memory.device != new_context_states.device:
+                raise ValueError("previous_memory and new context must share a device")
+            if previous_memory.dtype != new_context_states.dtype:
+                raise ValueError("previous_memory and new context must share a dtype")
+            if not previous_memory.is_floating_point():
+                raise TypeError("previous_memory must use a floating-point dtype")
+
+            batch = previous_memory.shape[0]
+            old_mask = torch.ones(
+                (batch, self.num_slots),
+                dtype=torch.bool,
+                device=previous_memory.device,
+            )
+            if valid_mask is None:
+                new_mask = torch.ones(
+                    new_context_states.shape[:2],
+                    dtype=torch.bool,
+                    device=new_context_states.device,
+                )
+            else:
+                if not isinstance(valid_mask, torch.Tensor) or valid_mask.dtype != torch.bool:
+                    raise TypeError("valid_mask must be a boolean tensor")
+                if tuple(valid_mask.shape) != tuple(new_context_states.shape[:2]):
+                    raise ValueError("valid_mask shape must match new context batch and length")
+                if valid_mask.device != new_context_states.device:
+                    raise ValueError("valid_mask and new context must share a device")
+                new_mask = valid_mask
+
+            combined_states = torch.cat((previous_memory, new_context_states), dim=1)
+            combined_mask = torch.cat((old_mask, new_mask), dim=1)
+            return self.forward(combined_states, valid_mask=combined_mask)
 else:  # pragma: no cover
     class LearnedContextBottleneck:  # noqa: D101
         def __init__(self, *args, **kwargs):
