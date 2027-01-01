@@ -41,7 +41,10 @@ if torch is not None:
 
         MODES = ("full", "pairwise_only", "additive_control", "shuffled_control")
 
-        def __init__(self, d_model: int, interaction_rank: int = 16, interaction_mode: str = "full"):
+        def __init__(
+            self, d_model: int, interaction_rank: int = 16,
+            interaction_mode: str = "full", field_embeddings=None,
+        ):
             super().__init__()
             for name, value in (("d_model", d_model), ("interaction_rank", interaction_rank)):
                 if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -51,9 +54,22 @@ if torch is not None:
             self.d_model = d_model
             self.interaction_rank = interaction_rank
             self.interaction_mode = interaction_mode
-            self.high_embedding = nn.Embedding(17, d_model)
-            self.middle_embedding = nn.Embedding(256, d_model)
-            self.low_embedding = nn.Embedding(256, d_model)
+            if field_embeddings is None:
+                self.high_embedding = nn.Embedding(17, d_model)
+                self.middle_embedding = nn.Embedding(256, d_model)
+                self.low_embedding = nn.Embedding(256, d_model)
+            else:
+                if len(field_embeddings) != 3:
+                    raise ValueError("field_embeddings must contain high, middle and low tables")
+                expected = ((17, d_model), (256, d_model), (256, d_model))
+                for table, shape in zip(field_embeddings, expected):
+                    if not isinstance(table, nn.Embedding) or tuple(table.weight.shape) != shape:
+                        raise ValueError("field embedding table has an incompatible shape")
+                # These tables are owned and serialized by FixedWidthCodeEmbedding.
+                # Keep non-registering references here to avoid duplicate state keys.
+                object.__setattr__(self, "high_embedding", field_embeddings[0])
+                object.__setattr__(self, "middle_embedding", field_embeddings[1])
+                object.__setattr__(self, "low_embedding", field_embeddings[2])
             self.high_projection = nn.Linear(d_model, interaction_rank, bias=False)
             self.middle_projection = nn.Linear(d_model, interaction_rank, bias=False)
             self.low_projection = nn.Linear(d_model, interaction_rank, bias=False)
