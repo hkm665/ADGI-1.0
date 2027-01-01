@@ -60,3 +60,8 @@ The local scope is deliberately restricted to the final Transformer block. Atten
 - [ ] Exact target-position and raw-byte matching within each seed.
 - [ ] Four data roles remain pairwise document-disjoint.
 - [ ] Five-seed cloud results and machine-readable artifacts are saved to this branch.
+
+
+## Post-hoc multiplier sensitivity follow-up (not preregistered)
+
+After inspecting the five-seed 0.25-delta results, two additional joint arms were added to characterize sensitivity at FFN parameter-delta multipliers 0.10 and 0.50. These conditions are explicitly exploratory and post hoc; they must not be described as preregistered or treated as confirmatory evidence. The existing 0.25 arm and the original four arms are rerun in the same five-seed workflow so all seven conditions share identical per-seed base training, phrase selection, exposure schedule, optimizer age, and held-out evaluation.
