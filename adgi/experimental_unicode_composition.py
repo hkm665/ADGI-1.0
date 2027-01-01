@@ -64,11 +64,16 @@ if torch is not None:
 
         @staticmethod
         def _shuffle_positions(value):
-            flat = value.reshape(-1, value.shape[-1])
-            if flat.shape[0] < 2:
+            # Shuffle only along each sequence axis; never mix tokens across
+            # separate batch examples/documents.
+            sequence_length = value.shape[-2]
+            if sequence_length < 2:
                 return value
-            permutation = torch.randperm(flat.shape[0], device=value.device)
-            return flat.index_select(0, permutation).reshape_as(value)
+            permutation = torch.rand(
+                value.shape[:-2] + (sequence_length,), device=value.device
+            ).argsort(dim=-1)
+            gather_index = permutation.unsqueeze(-1).expand_as(value)
+            return torch.gather(value, dim=-2, index=gather_index)
 
         def forward(self, codes):
             if codes.dtype not in (torch.int32, torch.int64) or codes.dtype == torch.bool:
