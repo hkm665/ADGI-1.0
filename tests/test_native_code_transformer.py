@@ -136,6 +136,44 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         restored.load_state_dict(legacy_state, strict=True)
         self.assertEqual(restored.objective.active_dictionary_mask.tolist(), [True, True])
 
+    def test_interaction_embedding_is_on_the_native_transformer_training_path(self):
+        from adgi.experimental_unicode_composition import InteractionAwareUnicodeEmbedding
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            ff_dim=16, dropout=0.0, max_sequence_length=8,
+            unicode_interaction_mode="full", unicode_interaction_rank=3,
+        )
+        self.assertIsInstance(
+            model.encoder.code_embedding.unicode_interaction,
+            InteractionAwareUnicodeEmbedding,
+        )
+        inputs = torch.tensor([[1, RAW_UNICODE_BASE + ord("中")]], dtype=torch.long)
+        targets = torch.tensor([[RAW_UNICODE_BASE + ord("中"), 2]], dtype=torch.long)
+        result = model(inputs, targets)
+        result["loss"].backward()
+        interaction = model.encoder.code_embedding.unicode_interaction
+        for parameter in (
+            interaction.high_projection.weight,
+            interaction.middle_projection.weight,
+            interaction.low_projection.weight,
+            interaction.pairwise_output.weight,
+            interaction.triple_output.weight,
+        ):
+            self.assertIsNotNone(parameter.grad)
+            self.assertGreater(parameter.grad.abs().sum().item(), 0.0)
+        self.assertIs(
+            model.objective.high_context,
+            model.encoder.code_embedding.unicode_high_embedding,
+        )
+
+    def test_default_additive_embedding_preserves_legacy_parameter_keys(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            ff_dim=16, dropout=0.0, max_sequence_length=8,
+        )
+        self.assertIsNone(model.encoder.code_embedding.unicode_interaction)
+        self.assertFalse(any("unicode_interaction" in key for key in model.state_dict()))
+
     def test_native_language_model_runs_joint_next_code_objective(self):
         model = ADGINativeCodeLanguageModel(
             [self.code, self.code + 1],
