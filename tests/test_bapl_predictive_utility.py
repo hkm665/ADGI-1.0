@@ -87,6 +87,28 @@ class PredictiveUtilityBoundaryTests(unittest.TestCase):
         self.assertEqual(result["skipped_unaligned_occurrences"], 2)
         self.assertIsNone(result["mean_nll_nats_per_byte"])
 
+    def test_scorer_rejects_document_over_model_context_limit(self):
+        tokenizer = BoundaryAwarePhraseTokenizer()
+        config = NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size, d_model=16, n_layers=1,
+            n_heads=2, n_kv_heads=1, d_ff=32, max_seq_len=4,
+        )
+        model = build_model(config)
+        with self.assertRaisesRegex(ValueError, "exceeding max_seq_len"):
+            score_candidate_continuations(model, tokenizer, ["abcdef"], b"ab")
+
+    def test_scorer_rejects_requested_device_mismatch(self):
+        tokenizer = BoundaryAwarePhraseTokenizer()
+        config = NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size, d_model=16, n_layers=1,
+            n_heads=2, n_kv_heads=1, d_ff=32, max_seq_len=32,
+        )
+        model = build_model(config)
+        with self.assertRaisesRegex(ValueError, "does not match model device"):
+            score_candidate_continuations(
+                model, tokenizer, ["abc"], b"ab", device="cuda"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
