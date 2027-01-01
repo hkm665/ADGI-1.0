@@ -130,13 +130,13 @@ The caller-side causal contract remains essential: only pass a context span endi
 
 ## Recursive update query-strategy ablation (2027-01-01)
 
-The recursive update interface now supports three update strategies under the same module parameter count and fixed slot count:
+The recursive update interface now supports three update strategies in the same module and with the same total parameter count and fixed slot count. **This is not an active-parameter-matched ablation**: different strategies activate different subsets of those parameters, so total parameter equality alone does not establish equal effective capacity or equal optimization exposure.
 
 1. **Static queries**: every update uses the same learned global slot queries. This is the original implementation and remains the default for backward compatibility.
 2. **Memory-conditioned queries**: the previous memory vectors are used as the queries when recompressing previous memory plus new context. This creates a recurrent, slot-specific query anchor. It may stabilize slot roles, but may also lock in stale allocations or reduce plasticity for newly arriving information.
 3. **Memory-gated update**: uses memory-conditioned queries to form a candidate, then applies an elementwise learned gate to blend the previous memory and candidate: (M_{t+1}=g\odot M_t+(1-g)\odot\hat M_{t+1}). The gate parameters are instantiated in every mode so parameter counts match; they are only active in this update mode. This exposes an explicit retention/plasticity control, but does not guarantee that the learned gate will make a useful trade-off.
 
-Focused tests verify distinct paths, gradients through old memory and new context, gradients through the gate, and identical parameter counts. These are interface/gradient tests only. They do not show that any strategy remembers facts, handles contradictory updates, or outperforms a full-history baseline. The default remains static until a trained, controlled retention study provides evidence.
+Focused tests verify distinct paths, gradients through old memory and new context, gradients through the gate, identical total parameter counts, and the strategy-specific active-parameter sets (the static slot queries are unused by the two recurrent-query modes; the update gate is unused outside memory-gated mode). These are interface/gradient tests only. They do not show that any strategy remembers facts, handles contradictory updates, or outperforms a full-history baseline. The default remains static until a trained, controlled retention study provides evidence.
 
 ### Required next experiment before selecting a strategy
 
@@ -146,3 +146,8 @@ Train both strategies from the same initialization and on identical sequential c
 ### Gated retention/plasticity update rule (2027-01-01)
 
 A third research ablation, `query_mode="memory_gated"`, has been added. It first computes a candidate using previous-memory-conditioned queries, then interpolates the previous state and candidate with a learned elementwise gate. The gate module is instantiated in every mode, so static, memory-conditioned, and memory-gated configurations have the same parameter count. The gate is active only in memory-gated updates. The new tests cover distinct outputs, gradients to old memory/new context/gate parameters, and equal parameter counts. This is still untrained: it does not establish retention, correction behavior, compression savings, or improved prediction quality.
+
+
+### Parameter participation caveat (2027-01-01)
+
+The three runtime modes share one parameterized module, but their active trainable subsets differ. Static mode uses the learned global slot queries and does not use the update gate. Memory-conditioned mode uses prior-memory queries, so the learned global slot queries are not on that forward path; it also does not use the update gate. Memory-gated mode uses prior-memory queries and the gate, but not the global slot queries. A regression test now checks these gradient-presence expectations. Consequently, report (a) total parameter count, (b) active parameter count/identity, (c) optimizer-state and gradient exposure, and (d) measured FLOPs separately. Do not describe the modes as fully parameter-matched; a future capacity-controlled study must either match active capacity or explicitly account for this difference.
