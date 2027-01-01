@@ -172,6 +172,25 @@ class LearnedContextBottleneckTests(unittest.TestCase):
             sum(p.numel() for p in other.parameters()),
         )
 
+    def test_update_modes_expose_different_active_parameter_sets(self):
+        memory = torch.randn(1, 3, 16)
+        context = torch.randn(1, 4, 16)
+        expected = {
+            "static": (True, False),
+            "memory_conditioned": (False, False),
+            "memory_gated": (False, True),
+        }
+        for mode, (uses_slot_queries, uses_gate) in expected.items():
+            self.module.zero_grad(set_to_none=True)
+            updated = self.module.update_memory(memory, context, query_mode=mode)
+            updated.square().mean().backward()
+            self.assertEqual(self.module.slot_queries.grad is not None, uses_slot_queries)
+            gate_has_grad = any(
+                parameter.grad is not None
+                for parameter in self.module.memory_update_gate.parameters()
+            )
+            self.assertEqual(gate_has_grad, uses_gate)
+
     def test_recursive_update_rejects_unknown_query_mode(self):
         memory = torch.randn(1, 3, 16)
         context = torch.randn(1, 4, 16)
