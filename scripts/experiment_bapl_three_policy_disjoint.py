@@ -82,9 +82,6 @@ def _train_minibatches(model, tokenizer, texts, *, steps, batch_size, lr, seed, 
         batch_texts = [texts[index] for index in indices]
         ids, mask, labels = _batch(tokenizer, batch_texts, device)
         raw_bytes = sum(len(text.encode("utf-8")) for text in batch_texts)
-        total_raw_bytes += raw_bytes
-        total_target_positions += int(labels[:, 1:].ne(-100).sum().item())
-        total_input_positions += int(mask.sum().item())
         optimizer.zero_grad(set_to_none=True)
         result = model(ids, attention_mask=mask, labels=labels)
         (result["loss_sum"] / max(1, raw_bytes)).backward()
@@ -131,6 +128,9 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         batch_texts = [adaptation_texts[index] for index in indices]
         ids, mask, labels = _batch(tokenizer, batch_texts, device)
         raw_bytes = sum(len(text.encode("utf-8")) for text in batch_texts)
+        total_raw_bytes += raw_bytes
+        total_target_positions += int(labels[:, 1:].ne(-100).sum().item())
+        total_input_positions += int(mask.sum().item())
         optimizer.zero_grad(set_to_none=True)
         result = model(ids, attention_mask=mask, labels=labels)
         (result["loss_sum"] / max(1, raw_bytes)).backward()
