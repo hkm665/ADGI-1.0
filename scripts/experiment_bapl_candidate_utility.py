@@ -90,7 +90,7 @@ def _child_tokenizer(parent, phrases):
 
 def _adapt_arm(name, phrases, base_tokenizer, base_state, optimizer_state,
                config, validation, growth, *, seed, steps, lr, device):
-    torch.manual_seed(seed + (0 if name == "compression-selected" else 1))
+    torch.manual_seed(seed + 17)
     model = build_model(config).to(device)
     model.load_state_dict(copy.deepcopy(base_state))
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
