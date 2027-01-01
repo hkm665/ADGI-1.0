@@ -98,7 +98,6 @@ def autotune_dimension_windows(
     free_bytes = total_bytes = None
     if cuda_active:
         free_bytes, total_bytes = torch.cuda.mem_get_info(device)
-        torch.cuda.reset_peak_memory_stats(device)
     budget = None
     if free_bytes is not None:
         budget = max(0, int(free_bytes * (1.0 - reserve_fraction)) - minimum_free_bytes)
@@ -114,6 +113,8 @@ def autotune_dimension_windows(
                 run_trial(width)
             _synchronize(device)
             if cuda_active:
+                torch.cuda.synchronize(device)
+                baseline_alloc = int(torch.cuda.memory_allocated(device))
                 torch.cuda.reset_peak_memory_stats(device)
             for _ in range(repeats):
                 start = time.perf_counter()
@@ -123,9 +124,12 @@ def autotune_dimension_windows(
             if cuda_active:
                 peak_alloc = int(torch.cuda.max_memory_allocated(device))
                 peak_reserved = int(torch.cuda.max_memory_reserved(device))
-                if budget is not None and peak_alloc > budget:
+                # Compare the candidate's incremental peak against free memory;
+                # absolute process allocation includes model weights already resident.
+                incremental_peak = max(0, peak_alloc - baseline_alloc)
+                if budget is not None and incremental_peak > budget:
                     feasible = False
-                    error = "measured peak allocation exceeds reserved memory budget"
+                    error = "incremental peak allocation exceeds reserved free-memory budget"
         except Exception as exc:
             is_oom = cuda_active and isinstance(exc, torch.cuda.OutOfMemoryError)
             if not is_oom:
