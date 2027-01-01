@@ -40,6 +40,15 @@ class AdaptiveDimensionSchedulerTests(unittest.TestCase):
         self.assertEqual(plan.chunks, 4)
         self.assertEqual(list(plan.iter_slices())[-1], slice(9, 10))
 
+    def test_duplicate_candidates_are_normalized_and_sorted(self):
+        plan = autotune_dimension_windows(
+            6, lambda width: None, candidates=(4, 2, 4, 1), device="cpu",
+            warmup=0, repeats=1,
+        )
+        self.assertEqual(
+            [item.parallel_windows for item in plan.measurements], [1, 2, 4]
+        )
+
     def test_invalid_candidates_rejected(self):
         with self.assertRaisesRegex(ValueError, "at least one candidate"):
             autotune_dimension_windows(
