@@ -118,6 +118,29 @@ class NativeCodeTrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate document_id"):
                 load_corpus(path)
 
+    def test_native_training_can_opt_into_interaction_embedding_and_reload(self):
+        from adgi.native_code_checkpoint import load_native_code_checkpoint
+        with tempfile.TemporaryDirectory() as temp:
+            report = train(
+                self.corpus, self.codec, temp,
+                d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                dropout=0.0, max_sequence_length=16, batch_size=2,
+                epochs=1, patience=1, learning_rate=1e-3,
+                seed=23, device="cpu",
+                unicode_interaction_mode="full",
+                unicode_interaction_rank=2,
+            )
+            self.assertEqual(report["model_config"]["unicode_interaction_mode"], "full")
+            self.assertEqual(report["model_config"]["unicode_interaction_rank"], 2)
+            restored, info = load_native_code_checkpoint(
+                Path(temp) / "best.pt", self.codec, device="cpu"
+            )
+            self.assertEqual(info["model_config"]["unicode_interaction_mode"], "full")
+            self.assertEqual(
+                restored.encoder.code_embedding.unicode_interaction.interaction_mode,
+                "full",
+            )
+
     def test_tiny_native_training_saves_best_last_and_test_report(self):
         release_manifest = create_root_release("native-training-release-v1", self.codec).to_manifest()
         with tempfile.TemporaryDirectory() as temp:
