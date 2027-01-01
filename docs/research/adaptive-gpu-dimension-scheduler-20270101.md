@@ -26,8 +26,9 @@ that maximizes measured useful windows/second. These are different quantities.
 
 ## Important semantic boundary
 
-This module is a scheduler/planner and micro-chunk gradient utility, not yet an
-integrated replacement for the dynamic-capacity FFN kernel. A dimension split
+The scheduler remains a planner and micro-chunk gradient utility. The experimental
+FFN entry point has now been changed to call a grouped sparse operator with
+hidden-dimension windows; it is still not wired into NativeTransformer. A dimension split
 is mathematically valid only if the operator preserves cross-window reductions
 and dependencies. For SwiGLU, splitting input coordinates requires accumulating
 the gate/up projection partial sums before applying SiLU and the product; it is
@@ -65,21 +66,25 @@ will incur.
 
 ## Exact dimension-chunked SwiGLU reference
 
-The branch now also contains `adgi/chunked_dynamic_capacity_ffn.py`.
-It groups rows by the supported nested-prefix capacity, chunks the input
-projection coordinates, sums each partial gate/up projection across the full
-active input width, then applies SiLU and the gate/up product exactly once.
-Only after the complete hidden state exists does it chunk the down-projection
-output coordinates. This ordering preserves cross-window interactions and
-the ordinary autograd gradient graph.
+### Sparse active-prefix and hidden-window FFN
 
-The reference can optionally checkpoint each input-projection partial to trade
-recomputation for fewer saved intermediates. This is distinct from parameter
-offload: all model weights remain resident on their current device. It bounds
-projection workspace but does not solve weight/gradient/optimizer-state
-residency. Dense-vs-chunked tests compare forward outputs and gradients for
-residual, input, gate/up/down weights, and the straight-through mask, including
-the checkpointed path. These are CPU correctness tests, not GPU speed claims.
+`adgi/chunked_dynamic_capacity_ffn.py` is now the experimental public entry
+point and delegates to `adgi/hidden_window_sparse_ffn.py`. It groups token
+positions by hard prefix capacity (R/4, R/2, 3R/4), gathers only active input
+coordinates, and computes only the corresponding active output coordinates.
+The hidden dimension is traversed in configurable windows. Forward accumulates
+down-projection partials across hidden windows; backward recomputes each hidden
+window and accumulates exact gate/up/down parameter gradients.
+
+The router VJP is accumulated over the full eligible 3R/4 support, including
+hard-inactive coordinates. This is required for capacity growth; pruning that
+term would create a dead router. Tests compare output, input/parameter
+gradients, and router-logit gradients against the dense reference for several
+hidden-window sizes. The implementation still allocates full parameter-gradient
+tensors and keeps all weights resident. It bounds hidden activation workspace
+and reduces FFN arithmetic for low active capacities, but no GPU speed or
+end-to-end VRAM claim is established. NativeTransformer integration and
+parameter/optimizer-state paging remain outstanding.
 
 
 ## CPU-resident optimizer-state reference
