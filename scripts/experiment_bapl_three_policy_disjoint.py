@@ -87,7 +87,9 @@ def _train_minibatches(model, tokenizer, texts, *, steps, batch_size, lr, seed, 
 
 def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
                   adaptation_texts, heldout_texts, *, seed, steps, batch_size,
-                  lr, device):
+                  lr, device, adaptation_mode="tied"):
+    if adaptation_mode not in ("tied", "input-only", "output-only"):
+        raise ValueError("adaptation_mode must be tied, input-only, or output-only")
     torch.manual_seed(seed + 991)
     model = build_model(config).to(device)
     model.load_state_dict(copy.deepcopy(base_state))
@@ -103,6 +105,22 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
     parameter = model.token_embedding.weight
     initial_new_rows = parameter[old_vocab:].detach().clone()
     migrated = optimizer.state[parameter]
+    initial_head_rows = model.lm_head.weight[old_vocab:].detach().clone()
+    if adaptation_mode != "tied":
+        # Split the tied matrix into independent input/output matrices while
+        # preserving byte-identical initial rows for a clean directional test.
+        model.lm_head.weight = torch.nn.Parameter(model.lm_head.weight.detach().clone())
+        model.lm_head.weight.requires_grad_(False)
+        model.token_embedding.weight.requires_grad_(False)
+        if adaptation_mode == "input-only":
+            trainable_parameter = model.token_embedding.weight
+        else:
+            trainable_parameter = model.lm_head.weight
+            trainable_parameter.requires_grad_(True)
+        optimizer = torch.optim.AdamW([trainable_parameter], lr=lr)
+        migrated = optimizer.state[trainable_parameter]
+    else:
+        trainable_parameter = parameter
     if not torch.equal(parameter[:old_vocab].detach(), old_rows):
         raise AssertionError("old embedding rows changed during expansion")
     if not torch.equal(migrated["exp_avg"][:old_vocab], old_avg):
@@ -114,18 +132,17 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
     if torch.count_nonzero(migrated["exp_avg_sq"][old_vocab:]).item():
         raise AssertionError("new second moments must start at zero")
 
-    # Isolate the causal effect of new rows: freeze the Transformer and old
-    # vocabulary rows. The tied LM head remains tied, so new rows still receive
-    # both input-embedding and output-class gradients.
+    # Freeze the Transformer and all old vocabulary rows. In directional
+    # arms the input and output matrices are independent and start identically.
     for model_parameter in model.parameters():
         model_parameter.requires_grad_(False)
-    parameter.requires_grad_(True)
-    row_mask = torch.zeros_like(parameter)
+    trainable_parameter.requires_grad_(True)
+    row_mask = torch.zeros_like(trainable_parameter)
     row_mask[old_vocab:] = 1
-    parameter.register_hook(lambda gradient: gradient * row_mask)
-    preserved_old_rows = old_rows.clone()
-    preserved_old_avg = old_avg.clone()
-    preserved_old_avg_sq = old_avg_sq.clone()
+    trainable_parameter.register_hook(lambda gradient: gradient * row_mask)
+    preserved_old_rows = trainable_parameter[:old_vocab].detach().clone()
+    preserved_old_avg = migrated.get("exp_avg", torch.zeros_like(trainable_parameter))[:old_vocab].detach().clone()
+    preserved_old_avg_sq = migrated.get("exp_avg_sq", torch.zeros_like(trainable_parameter))[:old_vocab].detach().clone()
 
     rng = random.Random(seed ^ 0xAD61)
     gradient_norms = []
@@ -143,19 +160,21 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         optimizer.zero_grad(set_to_none=True)
         result = model(ids, attention_mask=mask, labels=labels)
         (result["loss_sum"] / max(1, raw_bytes)).backward()
-        gradient_norms.append(float(parameter.grad[old_vocab:].norm().item()))
+        gradient_norms.append(float(trainable_parameter.grad[old_vocab:].norm().item()))
         optimizer.step()
         # AdamW has a parameter-wide step counter; restore the frozen prefix
         # and its moments explicitly so neither momentum nor weight decay can
         # move pre-existing representations.
         with torch.no_grad():
-            parameter[:old_vocab].copy_(preserved_old_rows)
-            migrated["exp_avg"][:old_vocab].copy_(preserved_old_avg)
-            migrated["exp_avg_sq"][:old_vocab].copy_(preserved_old_avg_sq)
+            trainable_parameter[:old_vocab].copy_(preserved_old_rows)
+            if "exp_avg" in migrated:
+                migrated["exp_avg"][:old_vocab].copy_(preserved_old_avg)
+                migrated["exp_avg_sq"][:old_vocab].copy_(preserved_old_avg_sq)
     elapsed = time.perf_counter() - started
     heldout = _evaluate(model, tokenizer, heldout_texts, device)
     return {
         "policy": name,
+        "adaptation_mode": adaptation_mode,
         "phrases": phrases,
         "phrase_utf8_lengths": [len(phrase.encode("utf-8")) for phrase in phrases],
         "adaptation_steps": steps,
@@ -167,17 +186,21 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         "adaptation_seconds": round(elapsed, 6),
         "heldout": heldout,
         "new_embedding_update_l2": float(
-            (parameter[old_vocab:].detach() - initial_new_rows).norm().item()
+            (trainable_parameter[old_vocab:].detach() - (initial_new_rows if adaptation_mode != "output-only" else initial_head_rows)).norm().item()
         ),
         "mean_new_embedding_gradient_norm": sum(gradient_norms) / len(gradient_norms),
-        "adaptation_scope": "new_embedding_rows_only; transformer_and_old_rows_frozen",
-        "old_embedding_prefix_preserved": torch.equal(parameter[:old_vocab].detach(), preserved_old_rows),
+        "adaptation_scope": f"{adaptation_mode}; transformer_and_old_rows_frozen",
+        "old_embedding_prefix_preserved": torch.equal(parameter[:old_vocab].detach(), old_rows),
+        "old_output_prefix_preserved": torch.equal(model.lm_head.weight[:old_vocab].detach(), old_rows if adaptation_mode == "tied" else base_state["lm_head.weight"]),
         "optimizer_prefix_preserved": (
-            torch.equal(migrated["exp_avg"][:old_vocab], preserved_old_avg)
-            and torch.equal(migrated["exp_avg_sq"][:old_vocab], preserved_old_avg_sq)
+            ("exp_avg" not in migrated or (
+                torch.equal(migrated["exp_avg"][:old_vocab], preserved_old_avg)
+                and torch.equal(migrated["exp_avg_sq"][:old_vocab], preserved_old_avg_sq)
+            ))
         ),
         "new_optimizer_moments_zero_at_resize": True,
         "tied_embedding_head_preserved": model.lm_head.weight is parameter,
+        "input_output_rows_initially_equal": torch.equal(initial_new_rows, initial_head_rows),
     }
 
 
