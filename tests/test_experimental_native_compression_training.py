@@ -23,7 +23,7 @@ class NativeCompressionTrainingStepTests(unittest.TestCase):
             dropout=0.0, max_sequence_length=8,
         )
         student = copy.deepcopy(teacher)
-        compressor = LearnedContextBottleneck(d_model=16, num_slots=2, num_heads=4)
+        compressor = LearnedContextBottleneck(d_model=16, num_slots=2, n_heads=4)
         return student, teacher, compressor
 
     def _batch(self):
