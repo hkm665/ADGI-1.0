@@ -151,3 +151,20 @@ A third research ablation, `query_mode="memory_gated"`, has been added. It first
 ### Parameter participation caveat (2027-01-01)
 
 The three runtime modes share one parameterized module, but their active trainable subsets differ. Static mode uses the learned global slot queries and does not use the update gate. Memory-conditioned mode uses prior-memory queries, so the learned global slot queries are not on that forward path; it also does not use the update gate. Memory-gated mode uses prior-memory queries and the gate, but not the global slot queries. A regression test now checks these gradient-presence expectations. Consequently, report (a) total parameter count, (b) active parameter count/identity, (c) optimizer-state and gradient exposure, and (d) measured FLOPs separately. Do not describe the modes as fully parameter-matched; a future capacity-controlled study must either match active capacity or explicitly account for this difference.
+
+
+## Compression-aware distillation objective prototype (2027-01-01)
+
+Added research-only loss helper at `adgi/experimental_compression_objective.py`:
+
+- Student next-token cross-entropy is computed only at valid target positions.
+- A full-context teacher distribution is distilled into the compressed-context student with temperature-scaled KL divergence, using detached teacher logits.
+- The total objective is `L_next + lambda_distill * T^2 * KL(p_teacher || p_student)`.
+- The helper returns total, next-token, and distillation components separately for logging and ablation.
+- It validates shape, dtype, device, mask, temperature, and loss-weight contracts.
+
+This is loss plumbing, not a trained compressor or a completed teacher/student training pipeline. The caller must provide teacher and student logits for exactly the same future positions, with the teacher seeing the approved full context and the student seeing only the causally valid compressed memory. The helper cannot enforce those semantic contracts itself.
+
+No artificial slot-count penalty is included. A slot count is not a physical byte budget: dtype, quantization, metadata, serialization format, and any auxiliary state all affect actual storage. A budget penalty should be introduced only alongside measured serialized bytes and a clearly defined storage format.
+
+Seven focused unit tests cover finite loss components, student-only gradient flow, identical-logit KL behavior, masked-position invariance, zero-weight behavior, and invalid inputs. These tests validate the loss calculation only; they do not demonstrate improved retention, prediction quality, or compression.
