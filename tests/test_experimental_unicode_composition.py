@@ -32,7 +32,7 @@ class InteractionAwareUnicodeEmbeddingTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(result).all())
         self.assertGreater((result - additive).abs().max().item(), 0.0)
 
-    def test_pairwise_branch_and_all_factor_tables_receive_gradients(self):
+    def test_pairwise_and_joint_triple_paths_receive_gradients(self):
         torch.manual_seed(2718)
         model = InteractionAwareUnicodeEmbedding(d_model=8, interaction_rank=4)
         codes = torch.tensor(
@@ -48,12 +48,14 @@ class InteractionAwareUnicodeEmbeddingTests(unittest.TestCase):
             model.high_projection.weight,
             model.middle_projection.weight,
             model.low_projection.weight,
-            model.interaction_output.weight,
+            model.pairwise_output.weight,
+            model.triple_output.weight,
         ):
             self.assertIsNotNone(parameter.grad)
             self.assertGreater(parameter.grad.abs().sum().item(), 0.0)
-        self.assertIsNotNone(model.interaction_scale.grad)
-        self.assertGreater(abs(model.interaction_scale.grad.item()), 0.0)
+        for parameter in (model.pairwise_scale, model.triple_scale):
+            self.assertIsNotNone(parameter.grad)
+            self.assertGreater(abs(parameter.grad.item()), 0.0)
 
     def test_rejects_non_unicode_and_surrogate_codes(self):
         model = InteractionAwareUnicodeEmbedding(d_model=8, interaction_rank=2)
