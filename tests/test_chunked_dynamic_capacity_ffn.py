@@ -54,7 +54,10 @@ class ChunkedDynamicCapacityFFNTests(unittest.TestCase):
         coeff = torch.linspace(0.2, 1.3, dense_out.numel(), dtype=dense_out.dtype).reshape_as(dense_out)
         (dense_out * coeff).sum().backward()
         (chunk_out * coeff).sum().backward()
-        # Inactive coordinates must retain straight-through gradients; otherwise\n        # the representation router cannot learn to grow capacity.\n        self.assertTrue(torch.any(chunk_args[-1].grad[0, 2:] != 0))\n        for dense_value, chunk_value in zip(dense_args, chunk_args):
+        # Inactive coordinates must retain straight-through gradients; otherwise
+        # the representation router cannot learn to grow capacity.
+        self.assertTrue(torch.any(chunk_args[-1].grad[0, 2:] != 0))
+        for dense_value, chunk_value in zip(dense_args, chunk_args):
             if dense_value.is_floating_point() and dense_value.requires_grad:
                 torch.testing.assert_close(
                     chunk_value.grad, dense_value.grad, rtol=1e-9, atol=1e-9
