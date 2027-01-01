@@ -105,3 +105,20 @@ Stop if there is evidence of future leakage, hidden side-channel storage, non-re
 - Core Context Aware Transformers for Long Context Language Modeling, ICML 2025. Groups context and dynamically pools tokens into core representations.
 
 These results motivate the question but are not directly comparable: they use different models, tasks, compression targets, and hardware. Their reported ratios must not be treated as expected ADGI gains.
+
+
+## Minimal implementation status (2027-01-01)
+
+A research-only module now exists at `adgi/experimental_context_bottleneck.py`:
+
+- `LearnedContextBottleneck` maps each input row from `[batch, context_length, d_model]` to a fixed `[batch, num_slots, d_model]` memory using learned queries and cross-attention.
+- A boolean validity mask prevents masked positions from contributing.
+- Batch rows are processed independently.
+- The API accepts contextual states only; it does not accept continuation targets, raw text, or a separate payload channel.
+- The module is not connected to the production/native language-model path and does not change default model behavior.
+
+Focused tests were added in `tests/test_experimental_context_bottleneck.py` for output shape, mask invariance, batch isolation, gradient reachability, strict state-dict roundtrip, and invalid inputs.
+
+This is only a correctness prototype. The tests have been added but have not yet been run in CI at the time of this update. The module does not yet implement serialization, quantization, exact byte-budget enforcement, recursive state updates, or a training objective. It therefore makes no compression-ratio, memory-saving, speed, or language-quality claim.
+
+The caller-side causal contract remains essential: only pass a context span ending before the prediction target. The module cannot infer or verify the temporal meaning of arbitrary hidden-state tensors.
