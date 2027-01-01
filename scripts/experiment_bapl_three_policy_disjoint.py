@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Three-policy synthetic BAPL study with strictly separated data roles.
+
+The corpus is synthetic and the model is a tiny diagnostic Transformer. This
+script is a mechanism probe, not a natural-language performance claim.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import random
+import time
+from collections import Counter
+
+import torch
+
+from adgi.bapl_predictive_utility import score_candidate_continuations
+from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.open_growth_tokenizer import (
+    BoundaryAwarePhraseTokenizer,
+    _canonical_tokenizer_metadata_size,
+    _tokenizer_mining_sequence,
+)
+from scripts.bapl_synthetic_partitions import build_synthetic_bapl_partitions
+from scripts.experiment_bapl_candidate_utility import (
+    _candidate_frequency_pool,
+    _child_tokenizer,
+)
+from scripts.experiment_bapl_post_growth_embedding_ablation import _batch, _evaluate
+
+
+def _exact_compression_gain(base, texts, phrase):
+    child = _child_tokenizer(base, (phrase,))
+    before = sum(len(base.encode(text, add_bos=False, add_eos=False)) for text in texts)
+    after = sum(len(child.encode(text, add_bos=False, add_eos=False)) for text in texts)
+    metadata_delta = (
+        _canonical_tokenizer_metadata_size(child)
+        - _canonical_tokenizer_metadata_size(base)
+    )
+    return {
+        "token_stream_bytes_saved": (before - after) * 8,
+        "metadata_bytes_added": metadata_delta,
+        "net_serialized_bytes_saved": (before - after) * 8 - metadata_delta,
+    }
+
+
+def _rank_policies(records, count):
+    usable = [row for row in records if row["predictive_nll_nats_per_byte"] is not None]
+    if len(usable) < count:
+        raise RuntimeError(
+            f"only {len(usable)} candidates have aligned predictive scores; need {count}"
+        )
+    compression_order = sorted(
+        usable, key=lambda row: (-row["net_serialized_bytes_saved"], row["phrase"])
+    )
+    predictive_order = sorted(
+        usable, key=lambda row: (row["predictive_nll_nats_per_byte"], row["phrase"])
+    )
+    compression_rank = {row["phrase"]: i for i, row in enumerate(compression_order)}
+    predictive_rank = {row["phrase"]: i for i, row in enumerate(predictive_order)}
+    hybrid_order = sorted(
+        usable,
+        key=lambda row: (
+            compression_rank[row["phrase"]] + predictive_rank[row["phrase"]],
+            row["phrase"],
+        ),
+    )
+    return {
+        "compression-only": [row["phrase"] for row in compression_order[:count]],
+        "predictive-only": [row["phrase"] for row in predictive_order[:count]],
+        "hybrid-rank-sum": [row["phrase"] for row in hybrid_order[:count]],
+    }
+
+
+def _train_minibatches(model, tokenizer, texts, *, steps, batch_size, lr, seed, device):
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+    rng = random.Random(seed)
+    started = time.perf_counter()
+    model.train()
+    for _ in range(steps):
+        indices = [rng.randrange(len(texts)) for _ in range(batch_size)]
+        batch_texts = [texts[index] for index in indices]
+        ids, mask, labels = _batch(tokenizer, batch_texts, device)
+        raw_bytes = sum(len(text.encode("utf-8")) for text in batch_texts)
+        optimizer.zero_grad(set_to_none=True)
+        result = model(ids, attention_mask=mask, labels=labels)
+        (result["loss_sum"] / max(1, raw_bytes)).backward()
+        optimizer.step()
+    return optimizer, time.perf_counter() - started
+
+
+def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
+                  adaptation_texts, heldout_texts, *, seed, steps, batch_size,
+                  lr, device):
+    torch.manual_seed(seed + 991)
+    model = build_model(config).to(device)
+    model.load_state_dict(copy.deepcopy(base_state))
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+    optimizer.load_state_dict(copy.deepcopy(optimizer_state))
+    old_vocab = base.vocab_size
+    old_parameter = model.token_embedding.weight
+    old_rows = old_parameter.detach().clone()
+    old_avg = optimizer.state[old_parameter]["exp_avg"].detach().clone()
+    old_avg_sq = optimizer.state[old_parameter]["exp_avg_sq"].detach().clone()
+    tokenizer = _child_tokenizer(base, tuple(phrase.encode("utf-8") for phrase in phrases))
+    model.resize_token_embeddings(tokenizer.vocab_size, optimizer=optimizer)
+    parameter = model.token_embedding.weight
+    migrated = optimizer.state[parameter]
+    if not torch.equal(parameter[:old_vocab].detach(), old_rows):
+        raise AssertionError("old embedding rows changed during expansion")
+    if not torch.equal(migrated["exp_avg"][:old_vocab], old_avg):
+        raise AssertionError("AdamW first moment prefix changed")
+    if not torch.equal(migrated["exp_avg_sq"][:old_vocab], old_avg_sq):
+        raise AssertionError("AdamW second moment prefix changed")
+    if torch.count_nonzero(migrated["exp_avg"][old_vocab:]).item():
+        raise AssertionError("new first moments must start at zero")
+    if torch.count_nonzero(migrated["exp_avg_sq"][old_vocab:]).item():
+        raise AssertionError("new second moments must start at zero")
+
+    rng = random.Random(seed ^ 0xAD61)
+    gradient_norms = []
+    started = time.perf_counter()
+    model.train()
+    for _ in range(steps):
+        indices = [rng.randrange(len(adaptation_texts)) for _ in range(batch_size)]
+        batch_texts = [adaptation_texts[index] for index in indices]
+        ids, mask, labels = _batch(tokenizer, batch_texts, device)
+        raw_bytes = sum(len(text.encode("utf-8")) for text in batch_texts)
+        optimizer.zero_grad(set_to_none=True)
+        result = model(ids, attention_mask=mask, labels=labels)
+        (result["loss_sum"] / max(1, raw_bytes)).backward()
+        gradient_norms.append(float(parameter.grad[old_vocab:].norm().item()))
+        optimizer.step()
+    elapsed = time.perf_counter() - started
+    heldout = _evaluate(model, tokenizer, heldout_texts, device)
+    return {
+        "policy": name,
+        "phrases": phrases,
+        "phrase_utf8_lengths": [len(phrase.encode("utf-8")) for phrase in phrases],
+        "adaptation_steps": steps,
+        "adaptation_batch_size": batch_size,
+        "adaptation_seconds": round(elapsed, 6),
+        "heldout": heldout,
+        "new_embedding_update_l2": float(
+            (parameter[old_vocab:].detach() - old_rows.new_tensor(parameter[old_vocab:].detach())).norm().item()
+        ) if False else None,
+        "mean_new_embedding_gradient_norm": sum(gradient_norms) / len(gradient_norms),
+        "old_embedding_prefix_preserved": True,
+        "optimizer_prefix_preserved": True,
+        "new_optimizer_moments_zero_at_resize": True,
+        "tied_embedding_head_preserved": model.lm_head.weight is parameter,
+    }
+
+
+def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
+                   batch_size=16, candidate_pool_size=32, new_tokens=8,
+                   lr=2e-3, device="cpu"):
+    partitions = build_synthetic_bapl_partitions(seed)
+    train_texts = partitions.train
+    scoring_texts = partitions.scoring
+    adaptation_texts = partitions.adaptation
+    heldout_texts = partitions.heldout
+
+    base = BoundaryAwarePhraseTokenizer.train(
+        train_texts, max_mining_work=5_000_000,
+        max_new_tokens=8, max_phrase_units=2,
+    )
+    config = NativeTransformerConfig(
+        vocab_size=base.vocab_size, d_model=64, n_layers=2,
+        n_heads=4, n_kv_heads=2, d_ff=128, max_seq_len=128,
+        dropout=0.0, tie_embeddings=True,
+    )
+    torch.manual_seed(seed)
+    model = build_model(config).to(device)
+    optimizer, pretrain_seconds = _train_minibatches(
+        model, base, train_texts, steps=pretrain_steps, batch_size=batch_size,
+        lr=lr, seed=seed, device=device,
+    )
+    base_state = {key: value.detach().clone() for key, value in model.state_dict().items()}
+    optimizer_state = copy.deepcopy(optimizer.state_dict())
+
+    compression_child = base.extend(
+        scoring_texts, max_mining_work=5_000_000,
+        max_new_tokens=new_tokens, max_phrase_units=4,
+    )
+    compression_phrases = list(compression_child.phrases[len(base.phrases):])
+    if len(compression_phrases) != new_tokens:
+        raise RuntimeError("compression policy did not produce requested number of phrases")
+
+    frequency_pool = _candidate_frequency_pool(base, scoring_texts, max_units=4)
+    ranked_pool = sorted(
+        (phrase for phrase, count in frequency_pool.items() if count >= 2),
+        key=lambda phrase: (-frequency_pool[phrase], phrase),
+    )
+    candidate_phrases = list(dict.fromkeys(compression_phrases + ranked_pool))[:candidate_pool_size]
+    if len(candidate_phrases) < new_tokens:
+        raise RuntimeError("candidate pool is too small for three-policy comparison")
+
+    candidate_records = []
+    model.eval()
+    for phrase in candidate_phrases:
+        compression = _exact_compression_gain(base, scoring_texts, phrase)
+        predictive = score_candidate_continuations(
+            model, base, scoring_texts, phrase, device=device
+        )
+        candidate_records.append({
+            "phrase": phrase.decode("utf-8"),
+            "occurrences_in_scoring_partition": frequency_pool.get(phrase, 0),
+            **compression,
+            "predictive_nll_nats_per_byte": predictive["mean_nll_nats_per_byte"],
+            "predictive_nll_std": predictive["std_nll_nats_per_byte"],
+            "scored_occurrences": predictive["scored_occurrences"],
+            "skipped_unaligned_occurrences": predictive["skipped_unaligned_occurrences"],
+            "scoring_model_input_positions": predictive["model_input_positions"],
+        })
+    policies = _rank_policies(candidate_records, new_tokens)
+    arms = [
+        _adapt_policy(
+            name, phrases, base, config, base_state, optimizer_state,
+            adaptation_texts, heldout_texts, seed=seed, steps=adaptation_steps,
+            batch_size=batch_size, lr=lr, device=device,
+        )
+        for name, phrases in policies.items()
+    ]
+    return {
+        "schema": "adgi-bapl-three-policy-disjoint-synthetic-v1",
+        "seed": seed,
+        "synthetic_only": True,
+        "pretrained_weights_used": False,
+        "data_roles": {
+            "base_model_training_documents": len(train_texts),
+            "candidate_mining_and_scoring_documents": len(scoring_texts),
+            "embedding_adaptation_documents": len(adaptation_texts),
+            "final_heldout_documents": len(heldout_texts),
+            "document_sets_pairwise_disjoint": True,
+        },
+        "model": {
+            "layers": config.n_layers,
+            "d_model": config.d_model,
+            "max_seq_len": config.max_seq_len,
+            "pretrain_steps": pretrain_steps,
+            "pretrain_batch_size": batch_size,
+            "pretrain_seconds": round(pretrain_seconds, 6),
+        },
+        "candidate_records": candidate_records,
+        "policy_phrase_sets": policies,
+        "arms": arms,
+        "limitations": [
+            "synthetic compositional text only; not evidence of natural-language capability",
+            "two-layer diagnostic Transformer; no claim about the 12-16 layer baseline",
+            "candidate mining and predictive scoring share the designated scoring partition",
+            "policy candidate sets are not matched by phrase length or semantic content",
+            "adaptation compute and token exposure can differ across policies",
+        ],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=1729)
+    parser.add_argument("--pretrain-steps", type=int, default=32)
+    parser.add_argument("--adaptation-steps", type=int, default=32)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--candidate-pool-size", type=int, default=32)
+    parser.add_argument("--new-tokens", type=int, default=8)
+    parser.add_argument("--lr", type=float, default=2e-3)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--output")
+    args = parser.parse_args()
+    result = run_experiment(
+        seed=args.seed, pretrain_steps=args.pretrain_steps,
+        adaptation_steps=args.adaptation_steps, batch_size=args.batch_size,
+        candidate_pool_size=args.candidate_pool_size, new_tokens=args.new_tokens,
+        lr=args.lr, device=args.device,
+    )
+    payload = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as handle:
+            handle.write(payload + "\n")
+    print(payload)
+
+
+if __name__ == "__main__":
+    main()
