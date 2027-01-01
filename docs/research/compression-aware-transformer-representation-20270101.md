@@ -180,3 +180,19 @@ Interpretation limits:
 - Modes have equal total parameter counts but different active parameter subsets; the script reports both and does not claim full capacity matching.
 - A proper comparison still needs paired multi-seed runs, a budget-matched full-history baseline, fixed-window and random-slot controls, correction/adversarial episodes, serialized-byte accounting, and measured update FLOPs/latency.
 - Do not promote a mode based on the CI smoke test. Treat results as exploratory until those controls are implemented and run.
+
+
+### Native Transformer read-only memory-prefix path (2027-01-01; CI pending)
+
+The native code encoder now accepts optional `memory_states` with shape `[batch, slots, d_model]`, and the language-model forward method passes this through without changing the default no-memory path.
+
+The attention mask enforces the intended causal boundary:
+
+- Memory slots may attend to other memory slots, because the supplied memory is assumed to have been computed entirely from an earlier context span.
+- Memory slots are blocked from attending to any continuation code position.
+- Each continuation code position may attend to every memory slot and only its own causal code prefix.
+- The encoder returns continuation-code states only, preserving target alignment for the existing joint next-code objective.
+
+Memory slots are prepended as hidden states, not converted back into code IDs. The API validates batch, width, device, dtype, non-empty slot count, and rejects memory-prefix use with a non-causal encoder. It does not itself prove that caller-supplied memory was derived from an earlier span; that remains a caller-side data-boundary contract.
+
+A focused test module, `tests/test_experimental_native_memory_prefix.py`, checks that memory affects continuation states, later continuation codes cannot affect earlier continuation states, the native joint objective accepts the memory path, and invalid/non-causal inputs are rejected. Dedicated research CI run 43 is in progress at the time of this note. No teacher/student training integration, trained retention result, compression ratio, or language-quality improvement is claimed.
