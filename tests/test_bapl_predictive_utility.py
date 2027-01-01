@@ -19,6 +19,16 @@ class PredictiveUtilityBoundaryTests(unittest.TestCase):
         self.assertEqual(boundaries[5], 1)
         self.assertEqual(boundaries[11], 2)
 
+    def test_multibyte_utf8_byte_fallback_maps_only_character_edges(self):
+        tokenizer = BoundaryAwarePhraseTokenizer()
+        text = "模型x"
+        ids, boundaries = token_byte_boundaries(tokenizer, text)
+        self.assertEqual(tokenizer.decode(ids, errors="strict"), text)
+        self.assertEqual(sorted(boundaries), [0, 3, 6, 7])
+        spans, skipped = candidate_occurrence_spans(tokenizer, text, "模型".encode("utf-8"))
+        self.assertEqual(spans, [(0, 6, 0, 6)])
+        self.assertEqual(skipped, 0)
+
     def test_exact_candidate_occurrence_maps_to_token_span(self):
         tokenizer = BoundaryAwarePhraseTokenizer()
         spans, skipped = candidate_occurrence_spans(tokenizer, "abcabc", b"bc")
