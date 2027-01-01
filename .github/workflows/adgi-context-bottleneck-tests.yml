@@ -7,11 +7,13 @@ on:
       - "adgi/experimental_compression_objective.py"
       - "tests/test_experimental_context_bottleneck.py"
       - "tests/test_experimental_compression_objective.py"
+      - "scripts/experimental_memory_retention_diagnostic.py"
       - ".github/workflows/adgi-context-bottleneck-tests.yml"
   pull_request:
     paths:
       - "adgi/experimental_context_bottleneck.py"
       - "tests/test_experimental_context_bottleneck.py"
+      - "scripts/experimental_memory_retention_diagnostic.py"
       - ".github/workflows/adgi-context-bottleneck-tests.yml"
   workflow_dispatch:
 
@@ -35,3 +37,5 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
       - name: Run context bottleneck and compression objective tests
         run: python -m unittest discover -s tests -p "test_experimental_*py" -v
+      - name: Smoke-test synthetic memory retention diagnostic
+        run: python scripts/experimental_memory_retention_diagnostic.py --steps 2 --updates 3 --slots 2 --batch-size 4 --seeds 1729
