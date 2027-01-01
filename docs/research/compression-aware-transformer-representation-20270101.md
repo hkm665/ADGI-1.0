@@ -116,9 +116,12 @@ A research-only module now exists at `adgi/experimental_context_bottleneck.py`:
 - Batch rows are processed independently.
 - The API accepts contextual states only; it does not accept continuation targets, raw text, or a separate payload channel.
 - The module is not connected to the production/native language-model path and does not change default model behavior.
+- `update_memory(previous_memory, new_context_states)` now concatenates prior fixed-slot memory with newly available context and recompresses to the same slot count. It does not mutate either input and supports repeated updates.
+- The update API validates shape, batch, device, dtype, and optional new-context masks. Prior memory slots are always readable; masked new-context positions are excluded.
+- Repeated updates can accumulate information loss. Fixed output shape is not evidence that earlier facts remain recoverable.
 
-Focused tests were added in `tests/test_experimental_context_bottleneck.py` for output shape, mask invariance, batch isolation, gradient reachability, strict state-dict roundtrip, and invalid inputs.
+Focused tests in `tests/test_experimental_context_bottleneck.py` cover output shape, mask invariance, batch isolation, gradient reachability, strict state-dict roundtrip, invalid inputs, repeated fixed-shape updates, new-context mask isolation, and gradients through both prior and new state.
 
-This is only a correctness prototype. The tests have been added but have not yet been run in CI at the time of this update. The module does not yet implement serialization, quantization, exact byte-budget enforcement, recursive state updates, or a training objective. It therefore makes no compression-ratio, memory-saving, speed, or language-quality claim.
+The initial one-shot bottleneck test suite passed in dedicated GitHub Actions run [53109807718](https://github.com/hkm665/ADGI-1.0/actions/runs/53109807718). The recursive-update tests were added afterward and require their own CI result. The module still does not implement serialization, quantization, exact byte-budget enforcement, or a training objective. It therefore makes no compression-ratio, memory-saving, speed, or language-quality claim.
 
 The caller-side causal contract remains essential: only pass a context span ending before the prediction target. The module cannot infer or verify the temporal meaning of arbitrary hidden-state tensors.
