@@ -1,0 +1,70 @@
+name: BAPL target-position-matched candidate utility
+
+on:
+  push:
+    branches:
+      - research/oasst1-pair-aware-history-20261231
+    paths:
+      - scripts/experiment_bapl_candidate_utility_target_matched.py
+      - scripts/experiment_bapl_candidate_utility.py
+      - scripts/experiment_bapl_post_growth_embedding_ablation.py
+      - .github/workflows/bapl-candidate-utility-target-matched.yml
+      - adgi/native_transformer.py
+      - adgi/open_growth_tokenizer.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  target-matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile experiment and dependencies
+        run: python -m compileall -q scripts/experiment_bapl_candidate_utility_target_matched.py scripts/experiment_bapl_candidate_utility.py scripts/experiment_bapl_post_growth_embedding_ablation.py adgi/native_transformer.py adgi/open_growth_tokenizer.py
+      - name: Run five-seed target-position-matched comparison
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bapl-candidate-utility-target-matched
+          for seed in 1729 2718 31415 42424 65537; do
+            output="artifacts/bapl-candidate-utility-target-matched/seed-$seed.json"
+            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_bapl_candidate_utility_target_matched.py --seed "$seed" --pretrain-steps 32 --continuation-steps 32 --max-new-tokens 8 --max-phrase-units 4 --device cpu --output "$output"
+          done
+          python - <<'PY'
+          import glob, json
+          paths = sorted(glob.glob("artifacts/bapl-candidate-utility-target-matched/seed-*.json"))
+          assert len(paths) == 5, paths
+          for path in paths:
+              item = json.load(open(path, encoding="utf-8"))
+              assert item["schema"] == "adgi-bapl-candidate-utility-target-matched-v1"
+              assert item["synthetic_only"] and not item["pretrained_weights_used"]
+              assert item["target_budget_per_step"] > 0
+              assert len(item["arms"]) == 2
+              for arm in item["arms"]:
+                  assert arm["target_positions_per_step"] == item["target_budget_per_step"]
+                  assert arm["target_positions_total"] == item["target_budget_per_step"] * 32
+                  assert arm["raw_utf8_bytes_total"] > 0
+                  assert arm["nonpad_input_tokens_per_step"] > 0
+                  assert arm["heldout"]["bits_per_byte"] > 0
+                  assert arm["new_embedding_update_l2"] > 0
+                  assert arm["mean_new_embedding_gradient_norm"] > 0
+                  assert arm["old_embedding_prefix_preserved"]
+                  assert arm["optimizer_prefix_preserved"]
+                  assert arm["new_optimizer_moments_zero_at_resize"]
+                  assert arm["tied_embedding_head_preserved"]
+          PY
+      - name: Upload target-matched results
+        uses: actions/upload-artifact@v4
+        with:
+          name: bapl-candidate-utility-target-matched
+          path: artifacts/bapl-candidate-utility-target-matched/seed-*.json
+          if-no-files-found: error
