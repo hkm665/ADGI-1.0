@@ -27,7 +27,7 @@ class ADGIJointCodeObjective(nn.Module):
     """
     SPECIAL, DICTIONARY, UNICODE = 0, 1, 2
 
-    def __init__(self, dictionary_codes, d_model, *, conditional_unicode=True, input_embedding=None, tie_embeddings=False):
+    def __init__(self, dictionary_codes, d_model, *, conditional_unicode=True, input_embedding=None, tie_embeddings=False, share_unicode_context_embeddings=False):
         super().__init__()
         if not isinstance(conditional_unicode, bool):
             raise TypeError("conditional_unicode must be a bool")
@@ -35,6 +35,10 @@ class ADGIJointCodeObjective(nn.Module):
             raise TypeError("tie_embeddings must be a bool")
         if tie_embeddings and input_embedding is None:
             raise ValueError("input_embedding is required when tie_embeddings=True")
+        if not isinstance(share_unicode_context_embeddings, bool):
+            raise TypeError("share_unicode_context_embeddings must be a bool")
+        if share_unicode_context_embeddings and input_embedding is None:
+            raise ValueError("input_embedding is required when sharing Unicode context embeddings")
         raw_codes = list(dictionary_codes)
         if any(isinstance(x, bool) or not isinstance(x, int) for x in raw_codes):
             raise TypeError("dictionary codes must be integers")
@@ -50,9 +54,16 @@ class ADGIJointCodeObjective(nn.Module):
         self.high = nn.Linear(d_model, 17)
         # Unicode is modeled autoregressively within each fallback code:
         # P(high|h) P(middle|high,h) P(low|high,middle,h).
-        self.high_context = nn.Embedding(17, d_model)
+        self.high_context = (
+            input_embedding.unicode_high_embedding
+            if share_unicode_context_embeddings else nn.Embedding(17, d_model)
+        )
         self.middle = nn.Linear(d_model, 256)
-        self.middle_context = nn.Embedding(256, d_model)
+        self.middle_context = (
+            input_embedding.unicode_mid_embedding
+            if share_unicode_context_embeddings else nn.Embedding(256, d_model)
+        )
+        self.share_unicode_context_embeddings = share_unicode_context_embeddings
         self.low = nn.Linear(d_model, 256)
         self.tie_embeddings = tie_embeddings
         if tie_embeddings:
@@ -75,7 +86,7 @@ class ADGIJointCodeObjective(nn.Module):
             self.low.weight = input_embedding.unicode_low_embedding.weight
         self.dictionary_size = len(codes)
         self.conditional_unicode = bool(conditional_unicode)
-        if not self.conditional_unicode:
+        if not self.conditional_unicode and not self.share_unicode_context_embeddings:
             self.high_context.weight.requires_grad_(False)
             self.middle_context.weight.requires_grad_(False)
         self.register_buffer("active_dictionary_mask", torch.ones(len(codes), dtype=torch.bool))
