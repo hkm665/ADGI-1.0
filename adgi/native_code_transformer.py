@@ -233,6 +233,7 @@ if torch is not None:
             causal: bool = True,
             conditional_unicode: bool = True,
             tie_embeddings: bool = False,
+            share_unicode_context_embeddings: bool = False,
         ):
             super().__init__()
             if not isinstance(tie_embeddings, bool):
@@ -254,8 +255,12 @@ if torch is not None:
                 dictionary_codes,
                 d_model,
                 conditional_unicode=conditional_unicode,
-                input_embedding=self.encoder.code_embedding if tie_embeddings else None,
+                input_embedding=(
+                    self.encoder.code_embedding
+                    if tie_embeddings or share_unicode_context_embeddings else None
+                ),
                 tie_embeddings=tie_embeddings,
+                share_unicode_context_embeddings=share_unicode_context_embeddings,
             )
             self.tie_embeddings = tie_embeddings
 
