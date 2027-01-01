@@ -91,3 +91,52 @@ All arms passed the checks for bitwise-unchanged excluded tensors, preserved old
 ## Limitations and exclusions
 
 This remains an exploratory mechanism result on synthetic data, a two-layer diagnostic model, a small held-out set and five seeds. The old-vocabulary metric is restricted-class BPB, not a full capability-retention benchmark. No natural-language generalization claim, production architecture change, merge, or deployment follows. OASST1 was not accessed.
+
+
+## Post-hoc FFN multiplier sensitivity results
+
+A follow-up run tested FFN parameter-delta multipliers 0.10 and 0.50 alongside 0.25 and the original four arms. This sweep was added after seeing the 0.25 result and is exploratory/post hoc, not preregistered. All seven arms were rerun together across the same five seeds.
+
+- Workflow run: [53110617040](https://github.com/hkm665/ADGI-1.0/actions/runs/53110617040) — success.
+- Tested commit: `f803d88ff7463f42681e828e9cefe492eb5644e`
+- Artifact: `bapl-local-transformer-coadaptation`, ID `18390186259`.
+- Compile, invariants, seven-arm five-seed run and artifact upload all passed.
+
+### Aggregate tradeoff
+
+| Arm | New-phrase BPB mean ± sample SD | Old-vocabulary BPB change mean ± sample SD | Old-vocab regressions |
+|---|---:|---:|---:|
+| Attention | 2.06330 ± 0.07705 | -0.01784 ± 0.00532 | 0/5 |
+| Joint, FFN ×0.10 | 2.04453 ± 0.07877 | **-0.02365 ± 0.00419** | **0/5** |
+| Joint, FFN ×0.25 | 2.02211 ± 0.08039 | -0.02049 ± 0.00590 | 0/5 |
+| Joint, FFN ×0.50 | **1.99351 ± 0.08338** | -0.00711 ± 0.01337 | 1/5 |
+| Unconstrained joint (×1.0) | **1.95586 ± 0.08554** | +0.00817 ± 0.02058 | 4/5 |
+
+Old-vocabulary change is after minus before; negative means improvement. Lower new-phrase BPB is better.
+
+### Per-seed observations
+
+| Seed | FFN ×0.10 new BPB | FFN ×0.25 new BPB | FFN ×0.50 new BPB | FFN ×0.10 old BPB Δ | FFN ×0.25 old BPB Δ | FFN ×0.50 old BPB Δ |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1729 | 2.11532 | 2.09282 | 2.06333 | -0.02062 | -0.02029 | -0.00408 |
+| 2718 | 1.93720 | 1.91333 | 1.88040 | -0.01874 | -0.01211 | +0.00956 |
+| 31415 | 2.00850 | 1.98459 | 1.95552 | -0.02395 | -0.01838 | -0.00253 |
+| 42424 | 2.12747 | 2.10863 | 2.08608 | -0.02943 | -0.02394 | -0.01174 |
+| 65537 | 2.03413 | 2.01115 | 1.98223 | -0.02552 | -0.02774 | -0.02674 |
+
+Paired new-phrase BPB differences (first minus second; positive means the second arm is better):
+- Attention minus FFN ×0.10: +0.01877 ± 0.00215; ×0.10 wins 5/5.
+- Attention minus FFN ×0.25: +0.04119 ± 0.00405; ×0.25 wins 5/5.
+- Attention minus FFN ×0.50: +0.06979 ± 0.00748; ×0.50 wins 5/5.
+- FFN ×0.10 minus ×0.25: +0.02242 ± 0.00209; ×0.25 wins 5/5.
+- FFN ×0.25 minus ×0.50: +0.02859 ± 0.00376; ×0.50 wins 5/5.
+- FFN ×0.50 minus unconstrained joint: +0.03766 ± 0.00493; unconstrained joint wins 5/5.
+
+For old-vocabulary retention, ×0.10 improves over attention in all five seeds (paired mean advantage 0.00582 ± 0.00256 in BPB-change units). ×0.25 improves over attention in 3/5 seeds (mean advantage 0.00266 ± 0.00613). ×0.50 is worse than attention in 4/5 seeds (mean disadvantage 0.01073 ± 0.01285).
+
+### Updated interpretation
+
+1. The measured points form a monotonic tradeoff on this synthetic diagnostic: increasing FFN delta from 0.10 to 0.25 to 0.50 consistently improves new-phrase BPB in all five seeds, while the old-vocabulary retention advantage progressively weakens.
+2. ×0.10 is the strongest retention-oriented setting in this sweep; it beats attention-only on both metrics in all five seeds. ×0.25 is intermediate. ×0.50 captures more new-phrase gain but causes one old-vocabulary regression.
+3. This supports studying adaptive control of local FFN plasticity against a retention constraint, rather than choosing a universal fixed multiplier. A next experiment should define the control signal using a disjoint retention probe and test whether the controller tracks a specified old-vocabulary loss budget without peeking at final held-out data.
+4. The five-seed synthetic experiment is not sufficient to establish a general optimal controller or natural-language capability. No production change is justified.
