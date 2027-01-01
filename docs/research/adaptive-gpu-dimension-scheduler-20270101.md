@@ -1,0 +1,63 @@
+# Adaptive GPU dimension-window scheduling (research prototype)
+
+## Objective
+
+Keep the model's logical representation width independent from the number of
+dimension windows executed concurrently. At runtime, measure both (1) the
+largest feasible concurrency under a memory reserve and (2) the concurrency
+that maximizes measured useful windows/second. These are different quantities.
+
+## Runtime policy
+
+1. Enumerate candidate parallel window counts (default powers of two plus the
+   requested logical width).
+2. Warm up and replay an equivalent representative training step for each
+   candidate. The caller must restore model, optimizer, gradients, and RNG
+   state between trials; benchmarking mutating steps without restoration is
+   invalid.
+3. Synchronize accelerator work around timing. Record median latency, peak
+   allocated/reserved memory, and useful windows/second.
+4. Reject CUDA OOM and candidates exceeding the configured free-memory reserve.
+5. Select the highest measured throughput among feasible candidates. Report
+   the largest feasible concurrency separately.
+6. Split the logical window range into contiguous slices. Accumulate normalized
+   micro-chunk losses and perform exactly one optimizer update after all chunks.
+
+## Important semantic boundary
+
+This module is a scheduler/planner and micro-chunk gradient utility, not yet an
+integrated replacement for the dynamic-capacity FFN kernel. A dimension split
+is mathematically valid only if the operator preserves cross-window reductions
+and dependencies. For SwiGLU, splitting input coordinates requires accumulating
+the gate/up projection partial sums before applying SiLU and the product; it is
+incorrect to independently run the nonlinearity on each input chunk. Output
+coordinate chunks can be computed after the complete hidden activation. Router
+VJP reductions must likewise be accumulated across chunks before applying the
+router Jacobian.
+
+Do not call optimizer.step() between chunks. Normalize each micro-chunk loss by
+the whole logical batch/window count, accumulate gradients, then update once.
+If optimizer states or parameters are offloaded, their transfer cost and host
+memory use must be included in the benchmark.
+
+## Efficiency objective
+
+The scheduler does not maximize occupancy as a proxy for speed. It measures
+end-to-end representative-step throughput because CUDA occupancy, memory
+bandwidth, instruction throughput, launch overhead, and synchronization can
+compete. The benchmark must include the real gather/index/scatter, router,
+forward, backward, optimizer, and cache/offload costs that the selected path
+will incur.
+
+## Current evidence and limitations
+
+- CPU unit tests can verify selection logic, chunk slicing, and gradient
+  accumulation equivalence, but cannot establish GPU memory capacity or speed.
+- GPU autotuning is enabled only when a CUDA device is present and the caller
+  supplies a valid replayable trial callback.
+- The current PR #377 sparse FFN reference is not automatically chunked by this
+  planner. No claim is made yet that low-memory GPUs can train a full high-
+  capacity ADGI model; weight/gradient/optimizer-state residency remains a
+  separate memory problem.
+- No OASST1, external pretrained weights, NativeTransformer integration,
+  default-path change, merge, or deployment is included.
