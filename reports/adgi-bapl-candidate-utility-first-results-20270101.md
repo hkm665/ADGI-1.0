@@ -52,3 +52,10 @@ Run a second budget regime that matches total next-token target positions betwee
 ## Scope
 
 Synthetic data only; no OASST1 access, download, preparation, or training. No default tokenizer switch, merge, deployment, or release is authorized.
+
+
+## Post-run implementation audit — initialization confound
+
+A full source audit found that the two arms used different RNG seeds when creating the resized model parameters (`seed + 0` versus `seed + 1`). Although the pre-growth weights and optimizer states were identical, the newly appended random embedding rows therefore differed between arms. This introduces an avoidable initialization confound.
+
+Accordingly, the numerical comparison above is retained as an exploratory observation only and **must not be treated as evidence that the compression-selected candidate set is worse**. Both the fixed-raw-byte and target-position-matched scripts have now been corrected to use the same RNG seed for both arms, so the appended random-row initial values are identical elementwise before adaptation. The raw-byte-matched five-seed experiment is being rerun, and the target-position-matched run uses the corrected shared initialization. Conclusions must be based on the corrected artifacts.
