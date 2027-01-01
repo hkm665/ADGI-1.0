@@ -1,0 +1,107 @@
+# Compression-aware Transformer representations for ADGI
+
+Status: research design only. No model change, training run, compression gain, or language-quality claim is made by this document.
+
+## Motivation
+
+Context compression should be treated as a representation-learning problem, not merely as a KV-cache storage optimization. The target is to transform a growing history into a smaller state that preserves the information needed by future prediction and task execution.
+
+This direction is separate from the current Unicode interaction-embedding experiment. The latter changes how Unicode fallback codepoints are represented at the Transformer input. This proposal studies how contextual state is retained and updated inside the Transformer. Combining both changes in one experiment would confound their effects.
+
+## Three distinct compression targets
+
+Do not conflate these targets:
+
+1. **KV-cache compression**: compress or evict per-layer attention keys and values. This primarily changes inference memory and attention cost.
+2. **Hidden-state/context-token compression**: map a span or group of contextual representations to fewer learned state vectors. This changes the information presented to later Transformer computation.
+3. **Input/code compression**: represent the original text with fewer code units. This changes sequence length before the Transformer and belongs to the fixed-width code/codec research.
+
+A result on one target is not evidence for another. Report actual bytes and end-to-end latency for the target being studied.
+
+## Research hypothesis
+
+A Transformer trained with a constrained contextual-state channel can learn representations that are more compressible while preserving future predictive utility, compared with a model trained on full context and compressed only after training.
+
+The hypothesis is falsifiable: compression-aware training may fail to outperform post-hoc compression at equal effective memory, compute, and training-token budgets.
+
+## Proposed mechanism: learned state bottleneck
+
+For a context span with hidden states H = [h_1, ..., h_n], a learned compressor produces Z = C(H) with m < n state vectors. A downstream continuation model predicts future tokens using Z and the uncompressed recent suffix.
+
+The compressor must be causal: a compressed state for a span may depend only on tokens available before the continuation being predicted. Training examples must prevent future-token leakage through span boundaries, masks, cached teacher states, or preprocessing.
+
+The first implementation should use a small fixed number of learned state slots per span. Avoid introducing semantic token classes, hand-authored memory categories, or a fixed partition of the codebook. If learned importance metadata is later added, it must remain open-ended and auxiliary.
+
+## Training objective
+
+Use a full-context teacher path and a compressed student path initialized from the same from-scratch ADGI model. No third-party pretrained weights are required.
+
+Candidate objective:
+
+L = L_next + lambda_distill * KL(p_teacher || p_student) + lambda_recover * L_recover + beta * L_budget
+
+- L_next: next-code prediction loss on future continuation tokens.
+- KL: teacher/student predictive-distribution agreement on the same future positions. Teacher context must be strictly causal and detached.
+- L_recover: optional reconstruction of selected span information. This is auxiliary; exact reconstruction must not become a loophole that stores the whole span in a nominally compressed side channel.
+- L_budget: penalty or hard constraint on actual compressed-state storage.
+
+The first baseline should omit L_recover and test whether next-code prediction plus distillation is sufficient. Add reconstruction only as a separately ablated factor.
+
+The budget must be measured in serialized bytes, including scales, quantization metadata, indexes, alignment, and any per-span headers. A reduction in state-slot count alone is not a compression result.
+
+## Experimental matrix
+
+At minimum, compare under paired seeds and document-disjoint splits:
+
+1. Full-context baseline: no compression.
+2. Post-hoc compressor: train the base model normally, then fit/use the compressor.
+3. Compression-aware training: train the compressor and student jointly under the same state budget.
+4. Random-slot or random-span control: same nominal capacity without learned content selection.
+5. Fixed-window baseline: retain the recent suffix with no learned memory.
+
+Use the same tokenizer/codec, model trunk, initialization per seed, optimizer family, training documents, future prediction targets, and training-token budget wherever the comparison permits. Explicitly report any unavoidable mismatch.
+
+Run separate experiments for KV-cache compression and hidden-state bottleneck compression. Do not combine them in the first study.
+
+## Evaluation
+
+Primary outcomes:
+
+- held-out next-code NLL and bits per original UTF-8 byte;
+- task/continuation quality on document-disjoint held-out data;
+- exact fact/constraint retrieval from earlier context after long intervening spans;
+- robustness to multiple later questions about the same earlier context;
+- actual serialized memory bytes at each target compression ratio;
+- prefill latency, decode latency, throughput, peak memory, and measured compute.
+
+Report quality-versus-bytes curves, not a single compression ratio. Include multiple paired seeds, per-seed deltas, mean, dispersion, confidence intervals, and sample counts. Report short/long context and language subsets separately.
+
+A compressor that preserves next-token loss but loses facts needed by later questions has not solved the memory problem. A compressor that reduces bytes but increases total latency has not demonstrated end-to-end efficiency.
+
+## Staged execution and stop conditions
+
+1. **Specification and leakage audit**: formalize span boundaries, causal masks, teacher/student targets, byte accounting, and checkpoint format. Write tests for no future leakage and exact budget accounting.
+2. **Minimal mechanism**: implement a research-only bottleneck behind an opt-in flag. Keep the default model path and existing checkpoints unchanged.
+3. **Correctness tests**: test causality, batch/document isolation, gradients, serialization roundtrip, deterministic resume, and exact byte accounting.
+4. **Data gate**: do not run a formal language experiment until the repository's real-corpus intake has accepted sources with per-document provenance and license review.
+5. **Paired experiment**: run the matrix on the approved corpus, with multiple seeds and fixed compute/token budgets.
+6. **Decision**: promote only if quality-versus-bytes improves consistently and end-to-end costs are measured. Otherwise retain as research-only or reject.
+
+Stop if there is evidence of future leakage, hidden side-channel storage, non-reproducible byte accounting, or gains that disappear under matched budgets.
+
+## Relationship to current ADGI work
+
+- Keep the fixed-width natural-language code and Unicode fallback research independent.
+- Keep the current interaction-aware Unicode embedding opt-in; do not change its default or mix it into the first compression experiment.
+- Do not treat KV-cache compression as input-token compression.
+- Do not claim language ability from synthetic unit tests.
+- The current corpus intake is not yet sufficient for a formal real-language training claim; the data gate above is mandatory.
+
+## Literature anchors
+
+- Dynamic Memory Compression: Retrofitting LLMs for Accelerated Inference, ICML 2024. Learns different KV compression ratios across heads/layers; reports up to about 3.7x throughput improvement in its evaluated setup.
+- Compressed Context Memory for Online Language Model Interaction, ICLR 2024. Recursively compresses KV state for growing online context; reports 5x smaller context memory in its setup.
+- Pretraining Context Compressor for Large Language Models with Embedding-Based Memory, ACL 2025. Pretrains a decoupled embedding-based compressor using reconstruction and completion objectives; evaluates 4x and 16x compression settings.
+- Core Context Aware Transformers for Long Context Language Modeling, ICML 2025. Groups context and dynamically pools tokens into core representations.
+
+These results motivate the question but are not directly comparable: they use different models, tasks, compression targets, and hardware. Their reported ratios must not be treated as expected ADGI gains.
