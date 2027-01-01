@@ -1,0 +1,45 @@
+name: BAPL pair-position index research (manual only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pair-position-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile research experiment
+        run: python -m compileall -q scripts/experiment_bapl_pair_position_index.py adgi/open_growth_tokenizer.py
+      - name: Run exact synthetic index comparison
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bapl-pair-index
+          PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_bapl_pair_position_index.py --scenario all | tee artifacts/bapl-pair-index/results.json
+          python - <<'PY'
+          import json
+          p = json.load(open("artifacts/bapl-pair-index/results.json", encoding="utf-8"))
+          assert p["schema"] == "adgi-bapl-pair-position-index-research-v1"
+          assert p["synthetic_only"] and not p["production_miner_modified"]
+          assert not p["raw_byte_retokenization_search_changed"]
+          assert len(p["results"]) == 3
+          for r in p["results"]:
+              assert r["exact_occurrence_maps_equal"]
+              assert r["index_pair_positions"] > 0
+              assert r["index_peak_tracemalloc_bytes"] > 0
+              assert r["index_build_seconds"] >= 0
+              assert r["index_query_seconds"] >= 0
+              assert r["kmp_query_seconds"] >= 0
+          PY
+      - name: Upload pair-position index experiment
+        uses: actions/upload-artifact@v4
+        with:
+          name: bapl-pair-position-index-research
+          path: artifacts/bapl-pair-index/results.json
+          if-no-files-found: error
