@@ -6,7 +6,7 @@ The five-seed input/output directional ablation found that tied new-token rows o
 
 This is a mechanism experiment, not a natural-language capability test and not a production architecture change.
 
-## Four preregistered arms
+## Five preregistered arms
 
 All four arms use the exact same compression-selected phrase set, tokenizer extension, initial model checkpoint, initial new embedding rows, adaptation examples in the same sampled order, optimizer-step count, batch size, and held-out documents.
 
@@ -16,6 +16,7 @@ All four arms use the exact same compression-selected phrase set, tokenizer exte
 | B — embedding + attention | New tied rows + last block attention Q/K/V/O projection weights | All other blocks, last-block FFN and norms, all old vocabulary rows |
 | C — embedding + FFN | New tied rows + last block SwiGLU gate/up/down projection weights | All other blocks, last-block attention and norms, all old vocabulary rows |
 | D — joint local | New tied rows + last block attention Q/K/V/O and SwiGLU gate/up/down weights | All other blocks, last-block norms, all old vocabulary rows |
+| E — joint, FFN delta ×0.25 | Same trainable set as D, but each post-AdamW FFN parameter delta is multiplied by 0.25 before continuing | Same as D |
 
 The local scope is deliberately restricted to the final Transformer block. Attention means exactly `layers[-1].attention.{q_proj,k_proj,v_proj,o_proj}.weight`. FFN means exactly `layers[-1].feed_forward.{gate_proj,up_proj,down_proj}.weight`. The experiment must reject non-SwiGLU/other FFN layouts rather than silently broadening the trainable scope.
 
@@ -29,13 +30,15 @@ The local scope is deliberately restricted to the final Transformer block. Atten
 6. Keep AdamW optimizer step age aligned across arms. Existing selected Transformer parameters inherit their corresponding pretraining moments; excluded parameters remain frozen. New embedding rows receive zero first/second moments at the inherited step age. Do not initialize an arm's local parameters with fresh moments while another arm inherits moments.
 7. Apply a row gradient mask to the embedding matrix and restore old embedding rows and their optimizer moments after every step. This prevents AdamW weight decay or stale moments from changing old vocabulary rows.
 8. Snapshot the complete state dict before adaptation. At the end, prove that only the arm's declared parameter names and new embedding rows changed. Also assert that all four arms started from byte-identical model tensors and matching optimizer step ages.
-9. Report held-out BPB, paired per-seed deltas, sample SD, parameter update L2 by module, target positions, raw bytes, optimizer steps, and wall time. Include old-vocabulary retention checks, not only new-token held-out loss.
+9. For arm E, snapshot FFN parameters immediately before each optimizer step and apply `W_after = W_before + 0.25 * (W_adamw - W_before)` after AdamW. This scales the actual FFN parameter delta, not the gradient; AdamW moments are updated normally and are deliberately not scaled. Attention and new embedding updates remain unscaled. Log the unscaled FFN step-delta L2 sum and attention step-delta L2 sum.
+10. Report held-out BPB, old-vocabulary-only BPB before and after adaptation, paired per-seed deltas, sample SD, parameter update L2 by module, target positions, raw bytes, optimizer steps, and wall time. Include old-vocabulary retention checks, not only new-token held-out loss.
 
 ## Interpretation gates
 
 - If B beats A, attention adaptation has incremental utility in this setup; it does not prove attention should always be unfrozen.
 - If C beats A, FFN adaptation has incremental utility in this setup.
 - If D beats B and C, the two local subsystems may be complementary; if D underperforms, possible interference must be examined.
+- Compare E against D and B. If E recovers old-vocabulary retention while keeping most of D's new-token gain, this supports a controlled local-plasticity tradeoff. It does not establish the 0.25 multiplier as optimal.
 - A lower BPB is not sufficient if old-vocabulary retention regresses materially or parameter-scope invariants fail.
 - Five seeds on a small synthetic corpus remain exploratory evidence. No natural-language generalization claim and no production model change may follow directly.
 
@@ -48,7 +51,7 @@ The local scope is deliberately restricted to the final Transformer block. Atten
 
 ## Implementation acceptance checklist
 
-- [ ] Exact trainable-name allowlists for all four arms.
+- [ ] Exact trainable-name allowlists for all five arms.
 - [ ] Exact equality of initial model state and new-row initialization across arms.
 - [ ] Inherited AdamW step age and consistent optimizer-state initialization.
 - [ ] Old embedding prefix and old optimizer moments unchanged after each update.
