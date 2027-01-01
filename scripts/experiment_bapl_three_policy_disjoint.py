@@ -106,6 +106,16 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
     initial_new_rows = parameter[old_vocab:].detach().clone()
     migrated = optimizer.state[parameter]
     initial_head_rows = model.lm_head.weight[old_vocab:].detach().clone()
+    if not torch.equal(parameter[:old_vocab].detach(), old_rows):
+        raise AssertionError("old embedding rows changed during expansion")
+    if not torch.equal(migrated["exp_avg"][:old_vocab], old_avg):
+        raise AssertionError("AdamW first moment prefix changed")
+    if not torch.equal(migrated["exp_avg_sq"][:old_vocab], old_avg_sq):
+        raise AssertionError("AdamW second moment prefix changed")
+    if torch.count_nonzero(migrated["exp_avg"][old_vocab:]).item():
+        raise AssertionError("new first moments must start at zero")
+    if torch.count_nonzero(migrated["exp_avg_sq"][old_vocab:]).item():
+        raise AssertionError("new second moments must start at zero")
     if adaptation_mode != "tied":
         # Split the tied matrix into independent input/output matrices while
         # preserving byte-identical initial rows for a clean directional test.
@@ -121,16 +131,6 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         migrated = optimizer.state[trainable_parameter]
     else:
         trainable_parameter = parameter
-    if not torch.equal(parameter[:old_vocab].detach(), old_rows):
-        raise AssertionError("old embedding rows changed during expansion")
-    if not torch.equal(migrated["exp_avg"][:old_vocab], old_avg):
-        raise AssertionError("AdamW first moment prefix changed")
-    if not torch.equal(migrated["exp_avg_sq"][:old_vocab], old_avg_sq):
-        raise AssertionError("AdamW second moment prefix changed")
-    if torch.count_nonzero(migrated["exp_avg"][old_vocab:]).item():
-        raise AssertionError("new first moments must start at zero")
-    if torch.count_nonzero(migrated["exp_avg_sq"][old_vocab:]).item():
-        raise AssertionError("new second moments must start at zero")
 
     # Freeze the Transformer and all old vocabulary rows. In directional
     # arms the input and output matrices are independent and start identically.
