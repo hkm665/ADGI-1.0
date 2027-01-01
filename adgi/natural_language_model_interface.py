@@ -13,6 +13,7 @@ except ImportError as exc:  # pragma: no cover
 else:
     _TORCH_IMPORT_ERROR = None
 
+from .experimental_unicode_composition import InteractionAwareUnicodeEmbedding
 from .natural_language_codec import (
     BOS_CODE, DICTIONARY_CODE_BASE, EOS_CODE, PAD_CODE,
     RAW_UNICODE_BASE, RAW_UNICODE_LIMIT, UINT32_MAX,
@@ -46,8 +47,17 @@ if torch is not None:
     class FixedWidthCodeEmbedding(nn.Module):
         """Embed stable 32-bit ADGI codes using sparse and factorized tables."""
 
-        def __init__(self, dictionary_codes: Sequence[int], d_model: int):
+        def __init__(
+            self, dictionary_codes: Sequence[int], d_model: int, *,
+            unicode_interaction_mode: str = "additive", unicode_interaction_rank: int = 16,
+        ):
             super().__init__()
+            if unicode_interaction_mode not in ("additive", *InteractionAwareUnicodeEmbedding.MODES):
+                raise ValueError("unsupported Unicode interaction mode")
+            if unicode_interaction_mode != "additive":
+                self._pending_unicode_interaction = (unicode_interaction_mode, unicode_interaction_rank)
+            else:
+                self._pending_unicode_interaction = None
             if isinstance(d_model, bool) or not isinstance(d_model, int) or d_model <= 0:
                 raise ValueError("d_model must be a positive integer")
             codes = _validated_dictionary_codes(dictionary_codes)
@@ -58,6 +68,18 @@ if torch is not None:
             self.unicode_mid_embedding = nn.Embedding(UNICODE_MID_SIZE, d_model)
             self.unicode_low_embedding = nn.Embedding(UNICODE_LOW_SIZE, d_model)
             self.d_model = d_model
+            self.unicode_interaction = None
+            if self._pending_unicode_interaction is not None:
+                mode, rank = self._pending_unicode_interaction
+                self.unicode_interaction = InteractionAwareUnicodeEmbedding(
+                    d_model, rank, mode,
+                    field_embeddings=(
+                        self.unicode_high_embedding,
+                        self.unicode_mid_embedding,
+                        self.unicode_low_embedding,
+                    ),
+                )
+            del self._pending_unicode_interaction
 
         def forward(self, codes):
             if codes.dtype not in (torch.int32, torch.int64) or codes.dtype == torch.bool:
@@ -87,11 +109,14 @@ if torch is not None:
                 high = torch.bitwise_right_shift(scalar, 16)
                 middle = torch.bitwise_and(torch.bitwise_right_shift(scalar, 8), 0xFF)
                 low = torch.bitwise_and(scalar, 0xFF)
-                result[raw] = (
-                    self.unicode_high_embedding(high)
-                    + self.unicode_mid_embedding(middle)
-                    + self.unicode_low_embedding(low)
-                )
+                if self.unicode_interaction is not None:
+                    result[raw] = self.unicode_interaction(flat[raw])
+                else:
+                    result[raw] = (
+                        self.unicode_high_embedding(high)
+                        + self.unicode_mid_embedding(middle)
+                        + self.unicode_low_embedding(low)
+                    )
             if dictionary.any():
                 result[dictionary] = self.dictionary_embedding(dictionary_indices[dictionary])
             return result.reshape(*codes.shape, self.d_model)
