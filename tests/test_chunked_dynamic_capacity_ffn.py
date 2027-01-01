@@ -41,11 +41,12 @@ class DynamicCapacityExecutionTests(unittest.TestCase):
         delta = F.linear(F.silu(gate) * up, wd)
         return residual + st * delta
 
-    def test_sparse_forward_and_all_gradients_match_dense(self):
+    def _assert_matches_dense(self, hidden_chunk_size):
         sparse_args, dense_args = self._inputs(), self._inputs()
         sparse = dynamic_capacity_swiglu_residual(
             sparse_args[0], sparse_args[1], sparse_args[2], sparse_args[3],
             sparse_args[4], sparse_args[6], sparse_args[7],
+            hidden_chunk_size=hidden_chunk_size,
         )
         dense = self._dense(dense_args)
         torch.testing.assert_close(sparse, dense, rtol=1e-10, atol=1e-10)
@@ -54,13 +55,18 @@ class DynamicCapacityExecutionTests(unittest.TestCase):
         (dense * coeff).sum().backward()
         names = ("residual", "ffn_input", "gate_weight", "up_weight", "down_weight", "router_logits")
         for name, actual, expected in zip(names, sparse_args[:6], dense_args[:6]):
-            with self.subTest(gradient=name):
+            with self.subTest(hidden_chunk_size=hidden_chunk_size, gradient=name):
                 torch.testing.assert_close(actual.grad, expected.grad, rtol=1e-9, atol=1e-9)
+
+    def test_hidden_windows_match_dense_forward_and_all_gradients(self):
+        for chunk_size in (1, 2, 3, 7, 32):
+            self._assert_matches_dense(chunk_size)
 
     def test_inactive_eligible_coordinates_retain_router_gradient(self):
         args = self._inputs()
         output = dynamic_capacity_swiglu_residual(
-            args[0], args[1], args[2], args[3], args[4], args[6], args[7]
+            args[0], args[1], args[2], args[3], args[4], args[6], args[7],
+            hidden_chunk_size=2,
         )
         output.square().sum().backward()
         self.assertTrue(torch.isfinite(args[5].grad).all())
@@ -73,7 +79,16 @@ class DynamicCapacityExecutionTests(unittest.TestCase):
         bad[0, 1] = True
         with self.assertRaisesRegex(ValueError, "prefix"):
             dynamic_capacity_swiglu_residual(
-                args[0], args[1], args[2], args[3], args[4], bad, args[7]
+                args[0], args[1], args[2], args[3], args[4], bad, args[7],
+                hidden_chunk_size=2,
+            )
+
+    def test_sparse_api_rejects_invalid_hidden_window(self):
+        args = self._inputs()
+        with self.assertRaisesRegex(ValueError, "hidden_chunk_size"):
+            dynamic_capacity_swiglu_residual(
+                args[0], args[1], args[2], args[3], args[4], args[6], args[7],
+                hidden_chunk_size=0,
             )
 
 
