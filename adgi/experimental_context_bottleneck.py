@@ -74,6 +74,9 @@ if torch is not None:
                 nn.GELU(),
                 nn.Linear(4 * d_model, d_model),
             )
+            # Present in every mode so parameter counts remain identical across
+            # static, memory-conditioned, and gated update-rule ablations.
+            self.memory_update_gate = nn.Linear(2 * d_model, d_model)
 
         def forward(self, context_states, *, valid_mask=None, query_states=None):
             if not isinstance(context_states, torch.Tensor):
@@ -136,9 +139,12 @@ if torch is not None:
             the newly available contextual states, then compressed back to the
             same number of slots. query_mode="static" uses learned global slot
             queries. query_mode="memory_conditioned" uses previous memory slots
-            as queries, preserving slot-specific query anchors across updates.
-            This is an architectural ablation, not a claim that either mode
-            retains facts better. Callers must ensure new_context_states contain
+            as queries. query_mode="memory_gated" also uses previous-memory
+            queries, then blends old memory and candidate memory with a learned
+            elementwise gate. All modes have identical parameter counts; the
+            gate parameters exist in every mode but are only active in
+            memory_gated. This is an architectural ablation, not a claim that
+            any mode retains facts better. Callers must ensure new_context_states contain
             no information from the continuation target being predicted.
 
             This is a functional update: inputs are not mutated. Repeated
@@ -172,8 +178,10 @@ if torch is not None:
             if not previous_memory.is_floating_point():
                 raise TypeError("previous_memory must use a floating-point dtype")
 
-            if query_mode not in ("static", "memory_conditioned"):
-                raise ValueError("query_mode must be 'static' or 'memory_conditioned'")
+            if query_mode not in ("static", "memory_conditioned", "memory_gated"):
+                raise ValueError(
+                    "query_mode must be 'static', 'memory_conditioned', or 'memory_gated'"
+                )
 
             batch = previous_memory.shape[0]
             old_mask = torch.ones(
@@ -198,10 +206,17 @@ if torch is not None:
 
             combined_states = torch.cat((previous_memory, new_context_states), dim=1)
             combined_mask = torch.cat((old_mask, new_mask), dim=1)
-            query_states = previous_memory if query_mode == "memory_conditioned" else None
-            return self.forward(
+            recurrent_query = query_mode in ("memory_conditioned", "memory_gated")
+            query_states = previous_memory if recurrent_query else None
+            candidate = self.forward(
                 combined_states, valid_mask=combined_mask, query_states=query_states
             )
+            if query_mode == "memory_gated":
+                gate = torch.sigmoid(
+                    self.memory_update_gate(torch.cat((previous_memory, candidate), dim=-1))
+                )
+                return gate * previous_memory + (1.0 - gate) * candidate
+            return candidate
 else:  # pragma: no cover
     class LearnedContextBottleneck:  # noqa: D101
         def __init__(self, *args, **kwargs):
