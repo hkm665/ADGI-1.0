@@ -59,7 +59,11 @@ def _paired_initialization(dictionary_codes, model_config: dict, seed: int) -> d
         torch.manual_seed(seed)
         model = ADGINativeCodeLanguageModel(
             dictionary_codes=dictionary_codes,
-            **{**model_config, "conditional_unicode": conditional},
+            **{
+                **model_config,
+                "conditional_unicode": conditional,
+                "share_unicode_context_embeddings": True,
+            },
         )
         fingerprints[label] = _state_fingerprint(model)
         counts[label] = _parameter_counts(model)
@@ -108,6 +112,7 @@ def run_paired_experiment(
         "n_layers": n_layers,
         "max_sequence_length": max_sequence_length,
         "causal": True,
+        "share_unicode_context_embeddings": True,
     }
     paired_runs = []
     for seed in seeds:
@@ -134,6 +139,7 @@ def run_paired_experiment(
                 device=device,
                 codebook_release_manifest=release_manifest,
                 conditional_unicode=conditional,
+                share_unicode_context_embeddings=True,
             )
             replay = replay_test_evaluation(
                 run_dir / "training_report.json", device=device
@@ -228,7 +234,7 @@ def run_paired_experiment(
         "limitations": [
             "This experiment measures next-code prediction on held-out documents; it is not a free-running text-generation or dialogue evaluation.",
             "The high field has 17 classes, so unicode_nll_per_byte is a historical metric name for mean NLL per encoded field, not literal eight-bit byte storage.",
-            "Parameter counts are reported separately because the conditional arm trains two prefix-context embeddings while the independent arm freezes and bypasses them.",
+            "Both arms share the encoder Unicode high/middle input embedding tables; only the conditional arm routes preceding Unicode fields through these shared tables. Parameter counts and trainable parameter counts are matched, while gradient paths intentionally differ.",
             "A/B comparisons are meaningful only when run on the same corpus, device/runtime, and declared seeds.",
         ],
     }
