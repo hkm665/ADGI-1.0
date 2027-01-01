@@ -31,6 +31,7 @@ class PairedUnicodeConditioningAblationTests(unittest.TestCase):
                 "dropout": 0.0,
                 "max_sequence_length": 16,
                 "causal": True,
+                "share_unicode_context_embeddings": True,
             },
             1729,
         )
@@ -38,10 +39,8 @@ class PairedUnicodeConditioningAblationTests(unittest.TestCase):
         conditional = result["parameter_counts"]["conditional"]
         independent = result["parameter_counts"]["independent"]
         self.assertEqual(conditional["total"], independent["total"])
-        self.assertEqual(
-            conditional["trainable"] - independent["trainable"],
-            (17 + 256) * 8,
-        )
+        self.assertEqual(conditional["trainable"], independent["trainable"])
+        self.assertEqual(conditional["frozen"], independent["frozen"])
         self.assertEqual(conditional["total"] - conditional["trainable"], conditional["frozen"])
         self.assertEqual(independent["total"] - independent["trainable"], independent["frozen"])
 
