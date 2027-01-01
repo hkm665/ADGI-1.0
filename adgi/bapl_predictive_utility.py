@@ -1,20 +1,15 @@
 """Frozen-model predictive utility probes for open-growth phrase candidates."""
 from __future__ import annotations
 
-from collections import defaultdict
 from math import sqrt
-from typing import Iterable, Sequence
+from typing import Sequence
 
 import torch
 import torch.nn.functional as F
 
 
 def token_byte_boundaries(tokenizer, text: str) -> tuple[list[int], dict[int, int]]:
-    """Return token IDs and exact UTF-8 byte-offset -> token-boundary mapping.
-
-    Special tokens are excluded. Every emitted token is decoded independently,
-    then checked against the original byte stream to prevent offset drift.
-    """
+    """Return token IDs and exact UTF-8 byte-offset -> token-boundary mapping."""
     if not isinstance(text, str):
         raise TypeError("text must be str")
     token_ids = tokenizer.encode(text, add_bos=False, add_eos=False)
@@ -35,11 +30,7 @@ def token_byte_boundaries(tokenizer, text: str) -> tuple[list[int], dict[int, in
 def candidate_occurrence_spans(
     tokenizer, text: str, phrase: bytes
 ) -> tuple[list[tuple[int, int, int, int]], int]:
-    """Return (byte_start, byte_end, token_start, token_end) exact occurrences.
-
-    Occurrences whose byte boundaries split a tokenizer token are counted as
-    skipped rather than approximated.
-    """
+    """Return exact (byte_start, byte_end, token_start, token_end) occurrences."""
     if not isinstance(phrase, bytes) or not phrase:
         raise ValueError("phrase must be non-empty bytes")
     phrase.decode("utf-8", errors="strict")
@@ -69,22 +60,14 @@ def score_candidate_continuations(
     *,
     device: str | torch.device = "cpu",
 ) -> dict:
-    """Score candidate continuation NLL under a frozen causal model.
-
-    One forward pass is used per source document. The candidate's first token
-    is predicted from the preceding context; subsequent tokens are predicted
-    from the preceding context plus the candidate prefix.
-    """
+    """Score candidate continuation NLL with one frozen-model pass per document."""
     if not texts:
         raise ValueError("texts must be non-empty")
     model_device = torch.device(device)
     was_training = model.training
     model.eval()
     nll_per_byte: list[float] = []
-    scored_occurrences = 0
-    skipped_occurrences = 0
-    scored_documents = 0
-    input_positions = 0
+    scored_occurrences = skipped_occurrences = scored_documents = input_positions = 0
     try:
         with torch.no_grad():
             for text in texts:
@@ -96,23 +79,19 @@ def score_candidate_continuations(
                 ids = [tokenizer.BOS, *token_ids]
                 input_tensor = torch.tensor([ids], dtype=torch.long, device=model_device)
                 output = model(input_tensor, compute_logits=True)
-                logits = output["logits"][0]
-                log_probs = F.log_softmax(logits.float(), dim=-1)
+                log_probs = F.log_softmax(output["logits"][0].float(), dim=-1)
                 scored_documents += 1
                 input_positions += len(ids)
                 for _, _, token_start, token_end in spans:
                     targets = torch.tensor(
-                        token_ids[token_start:token_end],
-                        dtype=torch.long,
-                        device=model_device,
+                        token_ids[token_start:token_end], dtype=torch.long, device=model_device
                     )
-                    # BOS shifts causal prediction positions by one: token i
-                    # is predicted by logits position i in [BOS] + tokens.
+                    # BOS shifts the prediction position of token i to logits[i].
                     positions = torch.arange(
                         token_start, token_end, dtype=torch.long, device=model_device
                     )
                     nll = -log_probs[positions, targets].sum().item()
-                    nll_per_byte.append(nll / (token_end_byte_len := len(phrase)))
+                    nll_per_byte.append(nll / len(phrase))
                     scored_occurrences += 1
     finally:
         model.train(was_training)
