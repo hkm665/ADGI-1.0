@@ -58,6 +58,8 @@ if torch is not None:
             dropout: float = 0.1,
             max_sequence_length: int = 2048,
             causal: bool = True,
+            unicode_interaction_mode: str = "additive",
+            unicode_interaction_rank: int = 16,
         ):
             super().__init__()
             for name, value in (
@@ -83,7 +85,11 @@ if torch is not None:
             self.d_model = d_model
             self.max_sequence_length = max_sequence_length
             self.causal = causal
-            self.code_embedding = FixedWidthCodeEmbedding(self.dictionary_codes, d_model)
+            self.code_embedding = FixedWidthCodeEmbedding(
+                self.dictionary_codes, d_model,
+                unicode_interaction_mode=unicode_interaction_mode,
+                unicode_interaction_rank=unicode_interaction_rank,
+            )
             self.position_embedding = nn.Embedding(max_sequence_length, d_model)
             layer = nn.TransformerEncoderLayer(
                 d_model=d_model,
@@ -234,6 +240,8 @@ if torch is not None:
             conditional_unicode: bool = True,
             tie_embeddings: bool = False,
             share_unicode_context_embeddings: bool = False,
+            unicode_interaction_mode: str = "additive",
+            unicode_interaction_rank: int = 16,
         ):
             super().__init__()
             if not isinstance(tie_embeddings, bool):
@@ -250,6 +258,8 @@ if torch is not None:
                 dropout=dropout,
                 max_sequence_length=max_sequence_length,
                 causal=True,
+                unicode_interaction_mode=unicode_interaction_mode,
+                unicode_interaction_rank=unicode_interaction_rank,
             )
             self.objective = ADGIJointCodeObjective(
                 dictionary_codes,
