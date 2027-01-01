@@ -174,6 +174,34 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         self.assertIsNone(model.encoder.code_embedding.unicode_interaction)
         self.assertFalse(any("unicode_interaction" in key for key in model.state_dict()))
 
+    def test_all_interaction_modes_run_through_native_embedding_and_roundtrip(self):
+        modes = ("full", "pairwise_only", "additive_control", "shuffled_control")
+        codes = [self.code]
+        input_codes = torch.tensor([
+            [1, RAW_UNICODE_BASE + ord("中"), self.code],
+            [1, RAW_UNICODE_BASE + ord("🙂"), self.code],
+        ], dtype=torch.long)
+        for mode in modes:
+            with self.subTest(mode=mode):
+                model = ADGINativeCodeLanguageModel(
+                    codes, d_model=8, n_heads=2, n_layers=1,
+                    ff_dim=16, dropout=0.0, max_sequence_length=8,
+                    unicode_interaction_mode=mode, unicode_interaction_rank=3,
+                )
+                embedded = model.encoder.code_embedding(input_codes)
+                self.assertEqual(tuple(embedded.shape), (2, 3, 8))
+                self.assertTrue(torch.isfinite(embedded).all())
+                restored = ADGINativeCodeLanguageModel(
+                    codes, d_model=8, n_heads=2, n_layers=1,
+                    ff_dim=16, dropout=0.0, max_sequence_length=8,
+                    unicode_interaction_mode=mode, unicode_interaction_rank=3,
+                )
+                restored.load_state_dict(model.state_dict(), strict=True)
+                self.assertIs(
+                    restored.objective.high_context,
+                    restored.encoder.code_embedding.unicode_high_embedding,
+                )
+
     def test_native_language_model_runs_joint_next_code_objective(self):
         model = ADGINativeCodeLanguageModel(
             [self.code, self.code + 1],
