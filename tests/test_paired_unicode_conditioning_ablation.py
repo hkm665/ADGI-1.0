@@ -15,6 +15,7 @@ from adgi.natural_language_codec import (
     InformationUnit,
 )
 from adgi.native_code_transformer import ADGINativeCodeLanguageModel
+from adgi.native_code_checkpoint import load_native_code_checkpoint
 from experiments.adgi_model_output.run_paired_unicode_conditioning_ablation import (
     _paired_initialization,
     run_paired_experiment,
@@ -151,6 +152,30 @@ class PairedUnicodeConditioningAblationTests(unittest.TestCase):
                 arms["independent"]["split_manifest_sha256"],
             )
             self.assertTrue((root / "output" / "paired_ablation_report.json").is_file())
+
+            # Reconstruct both trained checkpoints independently and verify
+            # that shared Unicode context tables remain true parameter aliases.
+            for label in ("conditional", "independent"):
+                training_report_path = root / "output" / arms[label]["report_path"]
+                training_report = json.loads(training_report_path.read_text(encoding="utf-8"))
+                best_checkpoint_path = (
+                    training_report_path.parent
+                    / training_report["artifact_manifest"]["best_checkpoint"]["file"]
+                )
+                restored, checkpoint_info = load_native_code_checkpoint(
+                    best_checkpoint_path, codec, device="cpu"
+                )
+                self.assertTrue(
+                    checkpoint_info["model_config"]["share_unicode_context_embeddings"]
+                )
+                self.assertIs(
+                    restored.objective.high_context,
+                    restored.encoder.code_embedding.unicode_high_embedding,
+                )
+                self.assertIs(
+                    restored.objective.middle_context,
+                    restored.encoder.code_embedding.unicode_mid_embedding,
+                )
 
 
 if __name__ == "__main__":
