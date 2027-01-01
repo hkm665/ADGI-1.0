@@ -172,7 +172,10 @@ def run_paired_experiment(
             raise RuntimeError("A/B document split manifests differ")
         if left["training_config"] != right["training_config"]:
             raise RuntimeError("A/B training configurations differ")
-        for key in ("d_model", "n_heads", "n_layers", "max_sequence_length", "causal"):
+        for key in (
+            "d_model", "n_heads", "n_layers", "max_sequence_length", "causal",
+            "share_unicode_context_embeddings",
+        ):
             if left["model_config"][key] != right["model_config"][key]:
                 raise RuntimeError(f"A/B model configuration differs: {key}")
         deltas = {
