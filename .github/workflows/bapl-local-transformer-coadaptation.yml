@@ -54,7 +54,7 @@ jobs:
               assert x["synthetic_only"] and not x["pretrained_weights_used"]
               assert x["data_roles"]["document_sets_pairwise_disjoint"]
               arms={a["arm"]:a for a in x["arms"]}
-              assert set(arms)=={"embedding","attention","ffn","joint","joint_ffn_delta_025"}
+              assert set(arms)=={"embedding","attention","ffn","joint","joint_ffn_delta_010","joint_ffn_delta_025","joint_ffn_delta_050"}
               exposure={(a["adaptation_target_positions_total"],a["adaptation_raw_utf8_bytes_total"],a["optimizer_step_at_adaptation_start"]) for a in arms.values()}
               assert len(exposure)==1,exposure
               for a in arms.values():
@@ -63,8 +63,9 @@ jobs:
                   assert a["old_embedding_optimizer_moments_preserved"]
                   assert a["new_embedding_moments_zero_at_resize"]
                   assert a["adaptation_steps"]==32
-                  assert a["ffn_parameter_delta_multiplier"]==(0.25 if a["arm"]=="joint_ffn_delta_025" else 1.0)
-                  if a["arm"]=="joint_ffn_delta_025":
+                  expected_multiplier={"joint_ffn_delta_010":0.10,"joint_ffn_delta_025":0.25,"joint_ffn_delta_050":0.50}.get(a["arm"],1.0)
+                  assert a["ffn_parameter_delta_multiplier"]==expected_multiplier
+                  if a["arm"].startswith("joint_ffn_delta_"):
                       assert a["ffn_unscaled_step_delta_l2_sum"]>0
                       assert a["attention_step_delta_l2_sum"]>0
                   assert a["heldout"]["bits_per_byte"]>0
