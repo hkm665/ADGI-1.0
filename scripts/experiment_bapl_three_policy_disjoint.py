@@ -11,7 +11,6 @@ import copy
 import json
 import random
 import time
-from collections import Counter
 
 import torch
 
@@ -141,6 +140,7 @@ def _adapt_policy(name, phrases, base, config, base_state, optimizer_state,
         "phrase_utf8_lengths": [len(phrase.encode("utf-8")) for phrase in phrases],
         "adaptation_steps": steps,
         "adaptation_batch_size": batch_size,
+        "adaptation_raw_utf8_bytes_per_step": sum(len(text.encode("utf-8")) for text in adaptation_texts[:batch_size]),
         "adaptation_seconds": round(elapsed, 6),
         "heldout": heldout,
         "new_embedding_update_l2": float(
