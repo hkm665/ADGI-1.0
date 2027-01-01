@@ -87,7 +87,7 @@ def compression_aware_native_code_training_step(
     if not bool(continuation_targets.ne(PAD_CODE).any().item()):
         raise ValueError("at least one continuation target must be valid")
 
-    was_training = teacher.training
+    module_training_states = [(module, module.training) for module in teacher.modules()]
     teacher.eval()
     try:
         with torch.no_grad():
@@ -101,7 +101,10 @@ def compression_aware_native_code_training_step(
             # Detach is explicit: the compressor cannot update the teacher.
             memory_states = compressor(context_hidden.detach(), valid_mask=context_valid)
     finally:
-        teacher.train(was_training)
+        # Restore mixed per-module train/eval settings exactly; calling
+        # teacher.train(flag) would overwrite intentionally mixed child modes.
+        for module, was_training in module_training_states:
+            module.training = was_training
 
     if not isinstance(memory_states, torch.Tensor) or memory_states.ndim != 3:
         raise TypeError("compressor must return [batch, slots, d_model] memory states")
