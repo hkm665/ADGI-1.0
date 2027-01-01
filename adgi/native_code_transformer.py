@@ -103,12 +103,17 @@ if torch is not None:
             self.transformer = nn.TransformerEncoder(layer, num_layers=n_layers)
             self.final_norm = nn.LayerNorm(d_model)
 
-        def forward(self, code_ids, *, valid_mask=None):
+        def forward(self, code_ids, *, valid_mask=None, memory_states=None):
             """Return [batch, code_position, d_model] contextual states.
 
             code_ids must be an int32/int64 tensor of ADGI code values.
             valid_mask, when supplied, is boolean with True for real positions.
             PAD positions are always masked, even if a caller marks them valid.
+            Optional memory_states are precomputed [batch, slots, d_model]
+            representations of strictly earlier context. They are prepended as
+            read-only prefix keys: memory slots attend only to memory slots,
+            while code positions attend to every memory slot and causal code
+            history. Returned states contain code positions only.
             """
             if not isinstance(code_ids, torch.Tensor):
                 raise TypeError("code_ids must be a torch.Tensor of ADGI code values")
@@ -136,19 +141,54 @@ if torch is not None:
                 raise ValueError("each batch row must contain at least one non-padding code")
 
             positions = torch.arange(sequence, device=code_ids.device).unsqueeze(0).expand(batch, -1)
-            hidden = self.code_embedding(code_ids) + self.position_embedding(positions)
-            attention_mask = None
-            if self.causal:
-                attention_mask = torch.triu(
+            code_hidden = self.code_embedding(code_ids) + self.position_embedding(positions)
+            memory_length = 0
+            if memory_states is not None:
+                if not self.causal:
+                    raise ValueError("memory prefix states require causal=True")
+                if not isinstance(memory_states, torch.Tensor) or memory_states.ndim != 3:
+                    raise TypeError("memory_states must be a [batch, slots, d_model] tensor")
+                if memory_states.shape[0] != batch or memory_states.shape[2] != self.d_model:
+                    raise ValueError("memory_states batch and width must match code_ids and d_model")
+                if memory_states.shape[1] == 0:
+                    raise ValueError("memory_states must contain at least one slot")
+                if memory_states.device != code_ids.device or memory_states.dtype != code_hidden.dtype:
+                    raise ValueError("memory_states must share code embedding device and dtype")
+                memory_length = memory_states.shape[1]
+                hidden = torch.cat((memory_states, code_hidden), dim=1)
+                total_length = memory_length + sequence
+                # Memory queries are bidirectional within the already-compressed
+                # past, but cannot inspect continuation tokens. Continuation
+                # queries can read all memory slots and only causal code history.
+                attention_mask = torch.zeros(
+                    total_length, total_length, device=code_ids.device, dtype=torch.bool
+                )
+                attention_mask[:memory_length, memory_length:] = True
+                attention_mask[memory_length:, memory_length:] = torch.triu(
                     torch.ones(sequence, sequence, device=code_ids.device, dtype=torch.bool),
                     diagonal=1,
                 )
+                key_padding_mask = torch.cat((
+                    torch.zeros(batch, memory_length, device=code_ids.device, dtype=torch.bool),
+                    ~valid,
+                ), dim=1)
+            else:
+                hidden = code_hidden
+                attention_mask = None
+                if self.causal:
+                    attention_mask = torch.triu(
+                        torch.ones(sequence, sequence, device=code_ids.device, dtype=torch.bool),
+                        diagonal=1,
+                    )
+                key_padding_mask = ~valid
             hidden = self.transformer(
                 hidden,
                 mask=attention_mask,
-                src_key_padding_mask=~valid,
+                src_key_padding_mask=key_padding_mask,
             )
             hidden = self.final_norm(hidden)
+            if memory_length:
+                hidden = hidden[:, memory_length:, :]
             return hidden * valid.unsqueeze(-1).to(hidden.dtype)
 
         @torch.no_grad()
@@ -274,8 +314,8 @@ if torch is not None:
             )
             self.tie_embeddings = tie_embeddings
 
-        def forward(self, input_codes, target_codes=None, *, valid_mask=None):
-            hidden = self.encoder(input_codes, valid_mask=valid_mask)
+        def forward(self, input_codes, target_codes=None, *, valid_mask=None, memory_states=None):
+            hidden = self.encoder(input_codes, valid_mask=valid_mask, memory_states=memory_states)
             result = {"hidden_states": hidden}
             if target_codes is None:
                 return result
