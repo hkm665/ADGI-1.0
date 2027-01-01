@@ -105,9 +105,14 @@ def _continue_arm(name, base_state, base_optimizer_state, base_config, base_toke
     optimizer.load_state_dict(copy.deepcopy(base_optimizer_state))
 
     old_vocab = base_tokenizer.vocab_size
-    old_rows = model.token_embedding.weight.detach().clone()
+    old_parameter = model.token_embedding.weight
+    old_rows = old_parameter.detach().clone()
+    old_exp_avg = optimizer.state[old_parameter]["exp_avg"].detach().clone()
+    old_exp_avg_sq = optimizer.state[old_parameter]["exp_avg_sq"].detach().clone()
     added = 0
     old_rows_preserved_at_resize = True
+    optimizer_state_prefix_preserved = True
+    optimizer_new_rows_zero_initialized = True
     if name != "no-growth":
         if grown_tokenizer.vocab_size <= old_vocab:
             raise AssertionError("fixed extension candidate set added no vocabulary rows")
@@ -118,6 +123,17 @@ def _continue_arm(name, base_state, base_optimizer_state, base_config, base_toke
         )
         if not old_rows_preserved_at_resize:
             raise AssertionError("vocabulary resize changed pre-existing embedding rows")
+        migrated_state = optimizer.state[model.token_embedding.weight]
+        optimizer_state_prefix_preserved = (
+            torch.equal(migrated_state["exp_avg"][:old_vocab], old_exp_avg)
+            and torch.equal(migrated_state["exp_avg_sq"][:old_vocab], old_exp_avg_sq)
+        )
+        optimizer_new_rows_zero_initialized = (
+            torch.count_nonzero(migrated_state["exp_avg"][old_vocab:]).item() == 0
+            and torch.count_nonzero(migrated_state["exp_avg_sq"][old_vocab:]).item() == 0
+        )
+        if not optimizer_state_prefix_preserved or not optimizer_new_rows_zero_initialized:
+            raise AssertionError("optimizer moments were not migrated with preserved prefix and zero new rows")
         if init_mode == "compositional":
             with torch.no_grad():
                 for offset, phrase in enumerate(grown_tokenizer.phrases[ len(base_tokenizer.phrases): ]):
@@ -169,6 +185,8 @@ def _continue_arm(name, base_state, base_optimizer_state, base_config, base_toke
         "optimizer_state_expanded": (
             not added or tuple(optimizer.state[parameter]["exp_avg"].shape) == tuple(parameter.shape)
         ),
+        "optimizer_state_prefix_preserved": optimizer_state_prefix_preserved,
+        "optimizer_new_rows_zero_initialized": optimizer_new_rows_zero_initialized,
     }
 
 
@@ -214,6 +232,8 @@ def run_experiment(*, seed=1729, pretrain_steps=32, continuation_steps=32,
     ]
     if not all(item["old_embedding_rows_preserved_at_resize"] and
                item["tied_embedding_head_preserved"] and item["optimizer_state_expanded"]
+               and item["optimizer_state_prefix_preserved"]
+               and item["optimizer_new_rows_zero_initialized"]
                for item in arms):
         raise AssertionError("embedding migration invariant failed")
     return {
