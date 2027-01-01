@@ -71,7 +71,7 @@ def _target_matched_batch(tokenizer, texts, target_budget, device):
 
 def _adapt(name, phrases, base, state_dict, optimizer_state, config,
            validation, growth, target_budget, *, seed, steps, lr, device):
-    torch.manual_seed(seed + (0 if name == "compression-selected" else 1))
+    torch.manual_seed(seed + 17)
     model = build_model(config).to(device)
     model.load_state_dict(copy.deepcopy(state_dict))
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
