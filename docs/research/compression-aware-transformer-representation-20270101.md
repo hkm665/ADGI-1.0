@@ -168,3 +168,15 @@ This is loss plumbing, not a trained compressor or a completed teacher/student t
 No artificial slot-count penalty is included. A slot count is not a physical byte budget: dtype, quantization, metadata, serialization format, and any auxiliary state all affect actual storage. A budget penalty should be introduced only alongside measured serialized bytes and a clearly defined storage format.
 
 Seven focused unit tests cover finite loss components, student-only gradient flow, identical-logit KL behavior, masked-position invariance, zero-weight behavior, and invalid inputs. These tests validate the loss calculation only; they do not demonstrate improved retention, prediction quality, or compression.
+
+
+### Synthetic key/value retention diagnostic scaffold (2027-01-01)
+
+A runnable diagnostic has been added at `scripts/experimental_memory_retention_diagnostic.py`. It trains the bottleneck and a small query reader end-to-end on sequential synthetic key/value facts, then measures delayed retrieval on independently generated held-out episodes. It compares the three update modes and emits per-seed MSE, value cosine similarity, total parameter count, and parameters receiving gradients. The dedicated CI workflow runs only a tiny smoke configuration to validate the execution path; that smoke run is not a performance experiment.
+
+Interpretation limits:
+- This is a controlled mechanism diagnostic, not natural-language training or evidence of semantic memory.
+- It uses synthetic random key/value vectors and a small reader, not the ADGI Transformer encoder/decoder.
+- Modes have equal total parameter counts but different active parameter subsets; the script reports both and does not claim full capacity matching.
+- A proper comparison still needs paired multi-seed runs, a budget-matched full-history baseline, fixed-window and random-slot controls, correction/adversarial episodes, serialized-byte accounting, and measured update FLOPs/latency.
+- Do not promote a mode based on the CI smoke test. Treat results as exploratory until those controls are implemented and run.
