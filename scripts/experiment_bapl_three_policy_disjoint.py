@@ -279,6 +279,16 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
         )
         for name, phrases in policies.items()
     ]
+    # Directional mechanism ablation: same compression-selected phrase set,
+    # same initialization, same adaptation batches, but untied input/output
+    # matrices so only one side can learn in each arm.
+    for mode in ("input-only", "output-only"):
+        arms.append(_adapt_policy(
+            "compression-only-directional", policies["compression-only"],
+            base, config, base_state, optimizer_state,
+            adaptation_texts, heldout_texts, seed=seed, steps=adaptation_steps,
+            batch_size=batch_size, lr=lr, device=device, adaptation_mode=mode,
+        ))
     return {
         "schema": "adgi-bapl-three-policy-disjoint-synthetic-v1",
         "seed": seed,
@@ -313,6 +323,8 @@ def run_experiment(seed=1729, pretrain_steps=32, adaptation_steps=32,
             "hybrid arm is selected by the sum of compression-gain and low-NLL ranks",
             "adaptation updates only new embedding rows; Transformer and old rows are frozen",
             "the tied output head shares new rows, so new-row gradients include input and output roles",
+            "input-only and output-only arms split the tied matrix after expansion and adapt one side only",
+            "directional arms use fresh zero-state AdamW on the trainable matrix; this is not inherited optimizer-state continuation",
             "adaptation compute and token exposure can differ across policies",
         ],
     }
