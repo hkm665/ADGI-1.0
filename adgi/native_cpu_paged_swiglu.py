@@ -75,8 +75,10 @@ if torch is not None:
             _, hard_mask, _, probabilities = route_capacity_levels(
                 logits, valid, representation_width=self.d_model
             )
+            # Native Transformer adds the FFN residual outside this module.
+            zero_residual = torch.zeros_like(x)
             return cpu_paged_dynamic_capacity_swiglu_residual(
-                x, x, self.gate_weight, self.up_weight, self.down_weight,
+                zero_residual, x, self.gate_weight, self.up_weight, self.down_weight,
                 hard_mask, probabilities,
                 hidden_chunk_size=self.hidden_chunk_size,
             )
