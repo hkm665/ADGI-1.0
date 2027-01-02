@@ -80,7 +80,12 @@ class NativeCPUPagedSwiGLUTests(unittest.TestCase):
             module = layer.feed_forward
             for parameter in (module.gate_weight, module.up_weight, module.down_weight):
                 self.assertEqual(parameter.device.type, "cpu")
-                self.assertIsNotNone(parameter.grad)
+                # The training loop clears gradients after optimizer.step().
+                self.assertIsNone(parameter.grad)
+                self.assertIn(parameter, result["optimizer"].state)
+                self.assertEqual(
+                    result["optimizer"].state[parameter]["exp_avg"].device.type, "cpu"
+                )
 
     def test_checkpoint_roundtrip_preserves_paged_parameters_and_optimizer(self):
         torch.manual_seed(205)
