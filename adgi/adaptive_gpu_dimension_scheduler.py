@@ -93,7 +93,6 @@ def autotune_dimension_windows(
         or work_windows_per_trial <= 0
     ):
         raise ValueError("work_windows_per_trial must be a positive integer when supplied")
-    measured_work = logical_windows if work_windows_per_trial is None else work_windows_per_trial
     normalized = sorted({int(k) for k in candidates if 0 < int(k) <= logical_windows})
     if not normalized:
         raise ValueError("at least one candidate in [1, logical_windows] is required")
