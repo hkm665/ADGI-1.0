@@ -161,3 +161,24 @@ be validated for checkpoint save/resume, gradient clipping, and actual CUDA
 execution before being considered stable. New integration tests cover CPU
 forward/backward, optimizer-state residency, padding, and dtype/device
 conversion. CPU CI cannot validate CUDA transfers or memory/throughput.
+
+
+## Runtime scheduler connection to Native CPU-paged FFN
+
+Added `autotune_native_cpu_paged_swiglu(model, run_trial, ...)` to the opt-in
+Native adapter. It maps scheduler candidate window counts to actual hidden
+chunk widths (multiples of `base_window_size`), applies each candidate to all
+paged SwiGLU layers, and profiles the caller-supplied representative workload.
+The measured best-throughput candidate is selected subject to the scheduler's
+memory reserve gate; the largest feasible candidate remains reported separately
+in the returned execution plan. The selected chunk width is then applied to
+the model's adapters.
+
+The caller-provided `run_trial(model, chunk_size)` is deliberately responsible
+for replaying an equivalent forward/backward/update workload and restoring
+model, optimizer, gradient, and RNG state between trials. The scheduler does
+not silently benchmark by mutating the live training state. This keeps tuning
+safe to integrate with existing training, but it is not automatic: the training
+owner must supply a controlled calibration callback. CPU CI tests validate
+candidate-to-chunk mapping and selected-width application only; they do not
+validate CUDA memory behaviour or performance.
