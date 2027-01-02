@@ -45,6 +45,8 @@ on:
       - ".github/workflows/expandable-representation-prototype.yml"
   pull_request:
     paths:
+      - "adgi/native_cpu_paged_swiglu.py"
+      - "tests/test_native_cpu_paged_swiglu.py"
       - "adgi/adaptive_gpu_dimension_scheduler.py"
       - "tests/test_adaptive_gpu_dimension_scheduler.py"
       - "adgi/chunked_dynamic_capacity_ffn.py"
