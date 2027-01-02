@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+from pathlib import Path
 from dataclasses import asdict, dataclass
 
 import torch
@@ -165,6 +166,8 @@ def main() -> None:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--storage-format", choices=("int8", "fp32"), default="int8",
                         help="Use recurrent int8 fake quantization or retain fp32 memory.")
+    parser.add_argument("--output", type=Path, default=None,
+                        help="Optional path for a machine-readable JSON result.")
     args = parser.parse_args()
     if args.steps <= 0 or args.updates <= 0 or args.slots <= 0 or args.batch_size <= 0:
         parser.error("steps, updates, slots, and batch-size must be positive")
@@ -173,11 +176,16 @@ def main() -> None:
                                args.slots, args.batch_size, device,
                                args.storage_format))
                for seed in args.seeds for mode in args.modes]
-    print(json.dumps({"benchmark": "synthetic_key_value_retention",
-                      "warning": "synthetic diagnostic only; not language evidence",
-                      "storage_accounting": "int8 includes exact header, float32 per-slot scales, and int8 payload; fp32 counts tensor payload bytes only",
-                      "budget_comparison": "all update modes in a run share slots, width, and storage format",
-                      "results": results}, indent=2))
+    report = {"benchmark": "synthetic_key_value_retention",
+              "warning": "synthetic diagnostic only; not language evidence",
+              "storage_accounting": "int8 includes exact header, float32 per-slot scales, and int8 payload; fp32 counts tensor payload bytes only",
+              "budget_comparison": "all update modes in a run share slots, width, and storage format",
+              "results": results}
+    rendered = json.dumps(report, indent=2)
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered + "\n", encoding="utf-8")
+    print(rendered)
 
 
 if __name__ == "__main__":
