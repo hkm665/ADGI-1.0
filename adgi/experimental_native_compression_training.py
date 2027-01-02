@@ -96,15 +96,17 @@ def compression_aware_native_code_training_step(
                 valid_mask=input_codes.ne(PAD_CODE),
             )
             teacher_hidden = teacher_result["hidden_states"]
-            context_hidden = teacher_hidden[:, :split_index, :]
-            teacher_continuation_hidden = teacher_hidden[:, split_index:, :]
-            # Detach is explicit: the compressor cannot update the teacher.
-            memory_states = compressor(context_hidden.detach(), valid_mask=context_valid)
+            context_hidden = teacher_hidden[:, :split_index, :].detach()
+            teacher_continuation_hidden = teacher_hidden[:, split_index:, :].detach()
     finally:
         # Restore mixed per-module train/eval settings exactly; calling
         # teacher.train(flag) would overwrite intentionally mixed child modes.
         for module, was_training in module_training_states:
             module.training = was_training
+
+    # Keep compressor execution outside no_grad: teacher states are detached,
+    # but the bottleneck itself must receive gradients from the student loss.
+    memory_states = compressor(context_hidden, valid_mask=context_valid)
 
     if not isinstance(memory_states, torch.Tensor) or memory_states.ndim != 3:
         raise TypeError("compressor must return [batch, slots, d_model] memory states")
