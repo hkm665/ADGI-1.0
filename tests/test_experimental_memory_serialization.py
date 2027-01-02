@@ -7,6 +7,7 @@ except ImportError:  # pragma: no cover
 
 from adgi.experimental_memory_serialization import (
     dequantize_memory_states,
+    fake_quantize_memory_states,
     deserialize_quantized_memory,
     quantize_memory_states,
     serialize_quantized_memory,
@@ -44,6 +45,15 @@ class ExperimentalMemorySerializationTests(unittest.TestCase):
             deserialize_quantized_memory(blob[:-1])
         with self.assertRaisesRegex(ValueError, "magic or version"):
             deserialize_quantized_memory(b"NOPE" + blob[4:])
+
+
+    def test_fake_quantization_preserves_forward_rounding_and_backward_gradient(self):
+        memory = torch.randn(2, 2, 8, requires_grad=True)
+        simulated, quantized, scales = fake_quantize_memory_states(memory)
+        expected = dequantize_memory_states(quantized, scales, dtype=memory.dtype)
+        self.assertTrue(torch.equal(simulated.detach(), expected))
+        simulated.square().sum().backward()
+        self.assertTrue(torch.equal(memory.grad, 2 * simulated.detach()))
 
 
 if __name__ == "__main__":
