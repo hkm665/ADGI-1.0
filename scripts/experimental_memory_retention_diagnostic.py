@@ -17,6 +17,11 @@ from torch import nn
 import torch.nn.functional as F
 
 from adgi.experimental_context_bottleneck import LearnedContextBottleneck
+from adgi.experimental_memory_serialization import (
+    fake_quantize_memory_states,
+    quantize_memory_states,
+    serialize_quantized_memory,
+)
 
 
 @dataclass
@@ -31,6 +36,12 @@ class Result:
     heldout_value_cosine: float
     total_parameters: int
     active_parameters: int
+    storage_format: str
+    serialized_bytes_total: int
+    storage_bytes_per_example: float
+    fp32_bytes_per_example: int
+    fp32_to_stored_ratio: float
+    final_quantization_max_abs_error: float
     label: str = "synthetic_diagnostic_only"
 
 
@@ -65,7 +76,7 @@ def active_parameter_count(module: nn.Module) -> int:
 
 
 def run_mode(mode: str, seed: int, steps: int, updates: int, slots: int,
-             batch_size: int, device: torch.device) -> Result:
+             batch_size: int, device: torch.device, storage_format: str) -> Result:
     random.seed(seed)
     torch.manual_seed(seed)
     key_width = value_width = 16
@@ -75,6 +86,7 @@ def run_mode(mode: str, seed: int, steps: int, updates: int, slots: int,
     parameters = list(bottleneck.parameters()) + list(reader.parameters())
     optimizer = torch.optim.AdamW(parameters, lr=2e-3)
     last_loss = float("nan")
+    final_quantization_error = 0.0
 
     for _ in range(steps):
         facts, query, target = make_batch(batch_size, updates, key_width,
@@ -84,6 +96,12 @@ def run_mode(mode: str, seed: int, steps: int, updates: int, slots: int,
             memory = bottleneck.update_memory(
                 memory, facts[:, index:index + 1], query_mode=mode
             )
+            if storage_format == "int8":
+                memory, quantized, scales = fake_quantize_memory_states(memory)
+                reconstructed = quantized.to(torch.float32) * scales
+                final_quantization_error = float(
+                    (memory.detach().to(torch.float32) - reconstructed).abs().max()
+                )
         prediction = reader(memory, query)
         loss = F.mse_loss(prediction, target)
         optimizer.zero_grad(set_to_none=True)
@@ -102,14 +120,31 @@ def run_mode(mode: str, seed: int, steps: int, updates: int, slots: int,
             memory = bottleneck.update_memory(
                 memory, facts[:, index:index + 1], query_mode=mode
             )
+            if storage_format == "int8":
+                memory, quantized, scales = fake_quantize_memory_states(memory)
+                final_quantization_error = float(
+                    (memory.to(torch.float32) - quantized.to(torch.float32) * scales).abs().max()
+                )
+        if storage_format == "int8":
+            quantized, scales = quantize_memory_states(memory)
+            blob = serialize_quantized_memory(quantized, scales)
+            serialized_bytes = len(blob)
+            memory = quantized.to(torch.float32) * scales
+        else:
+            serialized_bytes = memory.numel() * memory.element_size()
         prediction = reader(memory, query)
         mse = F.mse_loss(prediction, target).item()
         cosine = F.cosine_similarity(prediction, target, dim=-1).mean().item()
 
     total = sum(p.numel() for p in parameters)
     active = active_parameter_count(bottleneck) + active_parameter_count(reader)
+    fp32_bytes = int(memory.shape[0] * slots * width * 4)
+    bytes_per_example = serialized_bytes / memory.shape[0]
+    ratio = fp32_bytes / serialized_bytes if serialized_bytes else float("inf")
     return Result(mode, seed, steps, updates, slots, last_loss, mse, cosine,
-                  total, active)
+                  total, active, storage_format, serialized_bytes,
+                  bytes_per_example, slots * width * 4, ratio,
+                  final_quantization_error)
 
 
 def main() -> None:
@@ -123,15 +158,20 @@ def main() -> None:
     parser.add_argument("--slots", type=int, default=2)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--storage-format", choices=("int8", "fp32"), default="int8",
+                        help="Use recurrent int8 fake quantization or retain fp32 memory.")
     args = parser.parse_args()
     if args.steps <= 0 or args.updates <= 0 or args.slots <= 0 or args.batch_size <= 0:
         parser.error("steps, updates, slots, and batch-size must be positive")
     device = torch.device(args.device)
     results = [asdict(run_mode(mode, seed, args.steps, args.updates,
-                               args.slots, args.batch_size, device))
+                               args.slots, args.batch_size, device,
+                               args.storage_format))
                for seed in args.seeds for mode in args.modes]
     print(json.dumps({"benchmark": "synthetic_key_value_retention",
                       "warning": "synthetic diagnostic only; not language evidence",
+                      "storage_accounting": "int8 includes exact header, float32 per-slot scales, and int8 payload; fp32 counts tensor payload bytes only",
+                      "budget_comparison": "all update modes in a run share slots, width, and storage format",
                       "results": results}, indent=2))
 
 
