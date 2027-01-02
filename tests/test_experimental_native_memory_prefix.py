@@ -70,5 +70,31 @@ class NativeMemoryPrefixTests(unittest.TestCase):
             noncausal(codes, memory_states=torch.randn(1, 2, 16))
 
 
+    def test_serialized_quantized_memory_runs_through_native_prefix(self):
+        from adgi.experimental_memory_serialization import (
+            deserialize_quantized_memory,
+            quantize_memory_states,
+            serialize_quantized_memory,
+        )
+
+        model = ADGINativeCodeLanguageModel(
+            [DICTIONARY_CODE_BASE], d_model=16, n_heads=4, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        ).eval()
+        inputs = torch.tensor([[BOS_CODE, RAW_UNICODE_BASE + ord("a")]])
+        memory = torch.randn(1, 2, 16)
+        quantized, scales = quantize_memory_states(memory)
+        blob = serialize_quantized_memory(quantized, scales)
+        restored, _, _ = deserialize_quantized_memory(blob)
+        with torch.no_grad():
+            direct = model(inputs, memory_states=restored)["hidden_states"]
+            roundtrip, _, _ = deserialize_quantized_memory(blob)
+            replayed = model(inputs, memory_states=roundtrip)["hidden_states"]
+        self.assertEqual(len(blob), 17 + 1 * 2 * 4 + 1 * 2 * 16)
+        self.assertTrue(torch.equal(restored, roundtrip))
+        self.assertTrue(torch.allclose(direct, replayed, atol=0.0, rtol=0.0))
+        self.assertTrue(torch.isfinite(replayed).all())
+
+
 if __name__ == "__main__":
     unittest.main()
