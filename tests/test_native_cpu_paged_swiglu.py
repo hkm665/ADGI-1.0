@@ -1,5 +1,7 @@
 """Native Transformer integration tests for the opt-in CPU-paged SwiGLU adapter."""
 import unittest
+import tempfile
+from pathlib import Path
 
 try:
     import torch
@@ -7,7 +9,10 @@ except ImportError:  # pragma: no cover
     torch = None
 
 from adgi.native_transformer import ADGINativeTransformer, NativeTransformerConfig
-from adgi.native_training import NativeTrainingConfig, train_native_transformer
+from adgi.native_training import (
+    NativeTrainingConfig, train_native_transformer,
+    save_native_checkpoint, load_native_checkpoint,
+)
 from adgi.native_cpu_paged_swiglu import (
     CPUPagedDynamicCapacitySwiGLU,
     replace_native_swiglu_with_cpu_paged,
@@ -76,6 +81,32 @@ class NativeCPUPagedSwiGLUTests(unittest.TestCase):
             for parameter in (module.gate_weight, module.up_weight, module.down_weight):
                 self.assertEqual(parameter.device.type, "cpu")
                 self.assertIsNotNone(parameter.grad)
+
+    def test_checkpoint_roundtrip_preserves_paged_parameters_and_optimizer(self):
+        torch.manual_seed(205)
+        model = self._model()
+        replace_native_swiglu_with_cpu_paged(model, hidden_chunk_size=4)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        tokens = torch.randint(0, model.config.vocab_size, (2, 6))
+        model(input_ids=tokens, labels=tokens)["loss"].backward()
+        optimizer.step()
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "paged-native.pt"
+            save_native_checkpoint(checkpoint, model, optimizer=optimizer)
+            restored = self._model()
+            replace_native_swiglu_with_cpu_paged(restored, hidden_chunk_size=4)
+            restored_optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+            load_native_checkpoint(
+                checkpoint, restored, optimizer=restored_optimizer, map_location="cpu"
+            )
+            for layer in restored.layers:
+                module = layer.feed_forward
+                for parameter in (module.gate_weight, module.up_weight, module.down_weight):
+                    self.assertEqual(parameter.device.type, "cpu")
+                    self.assertIn(parameter, restored_optimizer.state)
+                    self.assertEqual(
+                        restored_optimizer.state[parameter]["exp_avg"].device.type, "cpu"
+                    )
 
     def test_padding_is_supported(self):
         model = self._model()
