@@ -227,7 +227,11 @@ if torch is not None:
     moe_aux_loss=moe_result["aux_loss"]
     moe_router_stats=moe_result["router_stats"]
    else:
-    ffn_output=self.feed_forward(normalized)
+    if getattr(self.feed_forward,"supports_attention_mask",False):
+     ffn_mask = attention_mask[:, -x.shape[1]:] if attention_mask is not None else None
+     ffn_output=self.feed_forward(normalized,attention_mask=ffn_mask)
+    else:
+     ffn_output=self.feed_forward(normalized)
    x=x+self.dropout(ffn_output)
    if cognitive_state_vectors is not None:
     if not hasattr(self,"cognitive_state_proj"):
