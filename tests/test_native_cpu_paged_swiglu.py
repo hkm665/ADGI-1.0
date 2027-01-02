@@ -7,6 +7,7 @@ except ImportError:  # pragma: no cover
     torch = None
 
 from adgi.native_transformer import ADGINativeTransformer, NativeTransformerConfig
+from adgi.native_training import NativeTrainingConfig, train_native_transformer
 from adgi.native_cpu_paged_swiglu import (
     CPUPagedDynamicCapacitySwiGLU,
     replace_native_swiglu_with_cpu_paged,
@@ -56,6 +57,25 @@ class NativeCPUPagedSwiGLUTests(unittest.TestCase):
                 self.assertIsNotNone(parameter.grad)
                 self.assertEqual(optimizer.state[parameter]["exp_avg"].device.type, "cpu")
                 self.assertEqual(optimizer.state[parameter]["exp_avg_sq"].device.type, "cpu")
+
+    def test_native_training_loop_accepts_mixed_cpu_ffn_parameters(self):
+        torch.manual_seed(204)
+        model = self._model()
+        replace_native_swiglu_with_cpu_paged(model, hidden_chunk_size=4)
+        tokens = torch.randint(0, model.config.vocab_size, (2, 6))
+        batches = [{"input_ids": tokens, "labels": tokens}]
+        result = train_native_transformer(
+            model,
+            batches,
+            config=NativeTrainingConfig(epochs=1, max_steps=1),
+            device=torch.device("cpu"),
+        )
+        self.assertEqual(result["global_step"], 1)
+        for layer in model.layers:
+            module = layer.feed_forward
+            for parameter in (module.gate_weight, module.up_weight, module.down_weight):
+                self.assertEqual(parameter.device.type, "cpu")
+                self.assertIsNotNone(parameter.grad)
 
     def test_padding_is_supported(self):
         model = self._model()
