@@ -106,3 +106,17 @@ def deserialize_quantized_memory(blob, *, device=None, dtype=None):
         raise ValueError("serialized scales must be finite and positive")
     reconstructed = dequantize_memory_states(quantized, scales, dtype=dtype)
     return reconstructed, quantized, scales
+
+
+def fake_quantize_memory_states(memory_states):
+    """Use dequantized int8 values in forward while passing gradients straight through.
+
+    This simulates recurrent int8 storage during training. It is not a
+    substitute for serializing and decoding the final deployment payload.
+    """
+    quantized, scales = quantize_memory_states(memory_states)
+    reconstructed = dequantize_memory_states(
+        quantized, scales, dtype=memory_states.dtype
+    )
+    straight_through = memory_states + (reconstructed - memory_states).detach()
+    return straight_through, quantized, scales
