@@ -9,6 +9,7 @@ CPU master/optimizer tensor bytes, and estimated host-to-device weight traffic.
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import statistics
 import time
@@ -135,14 +136,20 @@ def main():
     ]
     dense_weights = [p.to(device).detach().requires_grad_(True) for p in initial]
     dense_opt = torch.optim.AdamW(dense_weights, lr=1e-4)
-    paged_weights = [_make_cpu_master(p, args.pin_memory) for p in initial]
-    paged_opt = torch.optim.AdamW(paged_weights, lr=1e-4)
-
     dense = _measure(
         "gpu_dense",
         lambda: _dense_step(residual, x, logits, valid, dense_weights, dense_opt, args.width),
         dense_opt, args.warmup, args.iterations,
     )
+    # Remove the dense GPU weights and their AdamW state before measuring the
+    # paged path, otherwise the two modes' VRAM footprints would be conflated.
+    del dense_weights, dense_opt
+    gc.collect()
+    torch.cuda.empty_cache()
+    _sync()
+
+    paged_weights = [_make_cpu_master(p, args.pin_memory) for p in initial]
+    paged_opt = torch.optim.AdamW(paged_weights, lr=1e-4)
     paged = _measure(
         "cpu_master_paged_sparse",
         lambda: _paged_step(
