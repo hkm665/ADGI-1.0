@@ -122,3 +122,20 @@ reference and verify CPU optimizer-state placement. The CI runner is CPU-only,
 so this does not yet establish CUDA transfer correctness, VRAM reduction, or
 end-to-end speed. The next validation is an accelerator run with peak VRAM,
 host RAM, transfer volume, and step latency recorded together.
+
+
+## CUDA paging validation harness
+
+Added `scripts/benchmark_cpu_paged_dynamic_capacity_ffn.py` to compare a
+GPU-resident dense FFN and the CPU-master paged sparse FFN on a CUDA worker.
+It measures full forward/backward/AdamW step latency, peak allocated and
+reserved GPU memory, CPU master/optimizer-state tensor bytes, and estimated
+host-to-device weight traffic. Use identical shape arguments across runs and
+record the GPU model and whether pinned CPU memory is enabled. The harness is
+not a performance claim; the data must be collected on an actual CUDA worker.
+
+Added `tests/test_cpu_paged_dynamic_capacity_ffn_cuda.py` to compare CUDA
+forward outputs and input, router-logit, and CPU parameter gradients against
+a dense GPU reference. The standard GitHub-hosted CPU workflow compiles this
+test and skips its CUDA case when no accelerator is present. Thus current CI
+success proves CPU correctness and test compilation, not CUDA execution.
