@@ -3,10 +3,8 @@
 Run on a CUDA host:
   PYTHONPATH=. python scripts/benchmark_cpu_paged_dynamic_capacity_ffn.py
 
-This benchmark measures full forward/backward/AdamW steps and reports GPU
-peak allocated/reserved memory, CPU master/optimizer tensor bytes, estimated
-host-to-device weight traffic, and step latency. It does not claim that CPU
-paging is faster; use the measurements to identify the memory/throughput trade.
+Reports full forward/backward/AdamW latency, GPU peak allocated/reserved memory,
+CPU master/optimizer tensor bytes, and estimated host-to-device weight traffic.
 """
 from __future__ import annotations
 
@@ -27,35 +25,40 @@ def _sync():
 
 
 def _make_cpu_master(source: torch.Tensor, pinned: bool) -> torch.Tensor:
-    result = torch.empty(
-        source.shape, dtype=source.dtype, device="cpu", pin_memory=pinned
-    )
+    result = torch.empty(source.shape, dtype=source.dtype, device="cpu", pin_memory=pinned)
     with torch.no_grad():
-        result.copy_(source.detach(), non_blocking=False)
+        result.copy_(source.detach())
     return result.requires_grad_(True)
 
 
-def _dense_step(residual, x, wg, wu, wd, st, optimizer):
+def _dense_step(residual, x, logits, valid, weights, optimizer, width):
     optimizer.zero_grad(set_to_none=True)
-    gate = F.linear(x * st, wg)
-    up = F.linear(x * st, wu)
-    delta = F.linear(F.silu(gate) * up, wd)
+    _, _, st, _ = route_capacity_levels(logits, valid, representation_width=width)
+    residual.grad = None
+    x.grad = None
+    logits.grad = None
+    gate = F.linear(x * st, weights[0])
+    up = F.linear(x * st, weights[1])
+    delta = F.linear(F.silu(gate) * up, weights[2])
     loss = (residual + st * delta).float().square().mean()
     loss.backward()
     optimizer.step()
-    return float(loss.detach())
 
 
-def _paged_step(residual, x, wg, wu, wd, hard, probabilities, optimizer, chunk):
+def _paged_step(residual, x, logits, valid, hard, weights, optimizer, width, chunk):
     optimizer.zero_grad(set_to_none=True)
+    _, hard_now, _, probabilities = route_capacity_levels(
+        logits, valid, representation_width=width
+    )
+    residual.grad = None
+    x.grad = None
+    logits.grad = None
     output = cpu_paged_dynamic_capacity_swiglu_residual(
-        residual, x, wg, wu, wd, hard, probabilities,
-        hidden_chunk_size=chunk,
+        residual, x, *weights, hard_now, probabilities, hidden_chunk_size=chunk
     )
     loss = output.float().square().mean()
     loss.backward()
     optimizer.step()
-    return float(loss.detach())
 
 
 def _measure(label, step, optimizer, warmup, iterations):
@@ -80,20 +83,20 @@ def _measure(label, step, optimizer, warmup, iterations):
     }
 
 
-def _estimated_paging_bytes(hard, width, hidden, chunk, dtype_bytes, router_grad):
+def _estimated_h2d_bytes(hard, width, hidden, chunk, dtype_bytes, router_grad):
     counts = hard.reshape(-1, width).sum(dim=-1)
     support = 3 * width // 4
-    total_elements = 0
+    total = 0
     for active_width in (width // 4, width // 2, support):
         rows = int((counts == active_width).sum().item())
-        if not rows:
+        if rows == 0:
             continue
         for h0 in range(0, hidden, chunk):
             h = min(chunk, hidden - h0)
-            total_elements += 2 * h * active_width + active_width * h
+            total += 3 * h * active_width
             if router_grad:
-                total_elements += 2 * h * support + support * h
-    return total_elements * dtype_bytes
+                total += 3 * h * support
+    return total * dtype_bytes
 
 
 def main():
@@ -108,7 +111,7 @@ def main():
     parser.add_argument("--pin-memory", action="store_true")
     args = parser.parse_args()
     if not torch.cuda.is_available():
-        raise SystemExit("CUDA is required; run this script on a CUDA-enabled Get Hope worker.")
+        raise SystemExit("CUDA is required; run on a CUDA-enabled Get Hope worker.")
     if args.width % 4:
         raise SystemExit("--width must be divisible by four")
     if min(args.batch, args.sequence, args.width, args.ffn_width,
@@ -123,53 +126,49 @@ def main():
     x = torch.randn(shape, device=device, dtype=dtype, requires_grad=True)
     logits = torch.randn(args.batch, args.sequence, 3, device=device, dtype=dtype, requires_grad=True)
     valid = torch.ones(args.batch, args.sequence, device=device, dtype=torch.bool)
-    _, hard, st, probabilities = route_capacity_levels(
-        logits, valid, representation_width=args.width
-    )
-    hard = hard.detach()
-    probabilities.retain_grad()
+    _, hard, _, _ = route_capacity_levels(logits, valid, representation_width=args.width)
 
-    wg0 = torch.randn(args.ffn_width, args.width, dtype=dtype)
-    wu0 = torch.randn(args.ffn_width, args.width, dtype=dtype)
-    wd0 = torch.randn(args.width, args.ffn_width, dtype=dtype)
-    dense_weights = [p.to(device).detach().requires_grad_(True) for p in (wg0, wu0, wd0)]
-    dense_opt = torch.optim.AdamW(dense_weights, lr=1e-4)
-
-    paged_weights = [
-        _make_cpu_master(p, args.pin_memory) for p in (wg0, wu0, wd0)
+    initial = [
+        torch.randn(args.ffn_width, args.width, dtype=dtype),
+        torch.randn(args.ffn_width, args.width, dtype=dtype),
+        torch.randn(args.width, args.ffn_width, dtype=dtype),
     ]
+    dense_weights = [p.to(device).detach().requires_grad_(True) for p in initial]
+    dense_opt = torch.optim.AdamW(dense_weights, lr=1e-4)
+    paged_weights = [_make_cpu_master(p, args.pin_memory) for p in initial]
     paged_opt = torch.optim.AdamW(paged_weights, lr=1e-4)
 
-    # Keep common activations fixed; compare the two FFN execution strategies.
     dense = _measure(
         "gpu_dense",
-        lambda: _dense_step(residual, x, *dense_weights, st, dense_opt),
+        lambda: _dense_step(residual, x, logits, valid, dense_weights, dense_opt, args.width),
         dense_opt, args.warmup, args.iterations,
     )
     paged = _measure(
         "cpu_master_paged_sparse",
         lambda: _paged_step(
-            residual, x, *paged_weights, hard, probabilities,
-            paged_opt, args.hidden_chunk_size,
+            residual, x, logits, valid, hard, paged_weights, paged_opt,
+            args.width, args.hidden_chunk_size,
         ),
         paged_opt, args.warmup, args.iterations,
     )
-    paged["cpu_master_parameter_mb"] = sum(p.numel() * p.element_size() for p in paged_weights) / (1024 ** 2)
+    paged["cpu_master_parameter_mb"] = sum(
+        p.numel() * p.element_size() for p in paged_weights
+    ) / (1024 ** 2)
     paged["cpu_optimizer_state_mb"] = sum(
         value.numel() * value.element_size()
         for state in paged_opt.state.values()
         for value in state.values() if isinstance(value, torch.Tensor)
     ) / (1024 ** 2)
-    paged["estimated_h2d_weight_bytes_per_step"] = _estimated_paging_bytes(
+    paged["estimated_h2d_weight_bytes_per_step"] = _estimated_h2d_bytes(
         hard, args.width, args.ffn_width, args.hidden_chunk_size,
-        torch.tensor([], dtype=dtype).element_size(), probabilities.requires_grad,
+        torch.tensor([], dtype=dtype).element_size(), True,
     )
     print(json.dumps({
         "device": torch.cuda.get_device_name(device),
         "shape": vars(args),
         "dense": dense,
         "paged": paged,
-        "interpretation": "Compare peak GPU memory and step latency; CPU paging may reduce VRAM while increasing transfer latency.",
+        "note": "Paged weights and optimizer states stay on CPU; compare VRAM reduction against transfer-driven step latency.",
     }, indent=2, sort_keys=True))
 
 
