@@ -238,3 +238,10 @@ Focused tests check exact length, roundtrip identity of quantized values/scales,
 
 
 A follow-up integration test now round-trips quantized memory through the versioned byte format, then supplies the decoded float memory to the native ADGI Transformer memory-prefix path. It checks exact serialized length, deterministic decode, finite model states, and equality of repeated inference from the same decoded memory. This verifies the serialization-to-model interface, not retention quality or a quality/bytes trade-off. The integration test is included in the native memory-prefix test module and is pending CI.
+
+
+### Recurrent int8 storage-budget diagnostic
+
+The synthetic key/value retention diagnostic now accepts `--storage-format int8|fp32`. In int8 mode, every recurrent update uses straight-through fake quantization: the forward pass sees dequantized int8 values while gradients pass to the floating-point bottleneck. Held-out memory is serialized and decoded from the actual versioned byte blob before retrieval. The output reports exact total serialized bytes, amortized bytes per example, fp32 payload bytes, fp32-to-stored ratio, and the maximum quantization error measured before rounding.
+
+All three update modes in a run share the same slots, width, and storage format. The fp32 arm counts tensor payload bytes only; it is a payload baseline, not a byte-identical container-format comparison. Run both formats with identical seeds/settings to estimate the quantization effect. This remains a synthetic key/value diagnostic, not language-model evidence. Full-history, fixed-window, and random-retention baselines remain unimplemented and are required before drawing broader memory-efficiency conclusions.
