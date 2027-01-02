@@ -139,3 +139,25 @@ forward outputs and input, router-logit, and CPU parameter gradients against
 a dense GPU reference. The standard GitHub-hosted CPU workflow compiles this
 test and skips its CUDA case when no accelerator is present. Thus current CI
 success proves CPU correctness and test compilation, not CUDA execution.
+
+
+## Opt-in Native Transformer adapter
+
+Added `adgi/native_cpu_paged_swiglu.py` as an explicit experimental adapter.
+Calling `replace_native_swiglu_with_cpu_paged(model, hidden_chunk_size=...)`
+replaces dense SwiGLU FFNs in the supplied Native Transformer; MoE layers are
+left untouched. The default NativeTransformerConfig and default model path are
+unchanged. The adapter owns CPU master gate/up/down matrices and a learned
+three-level router on the model device. Its forward returns only the FFN delta,
+leaving the TransformerBlock's existing residual addition intact.
+
+The adapter overrides module device conversion so `model.to(cuda)` moves the
+router and ordinary model parameters but leaves the large FFN master matrices
+on CPU; dtype conversions are propagated to those CPU matrices. Because the
+master matrices are registered parameters, the standard AdamW optimizer can
+keep their gradients and optimizer state on CPU while other model parameters
+remain on the accelerator. This mixed-device training path is opt-in and must
+be validated for checkpoint save/resume, gradient clipping, and actual CUDA
+execution before being considered stable. New integration tests cover CPU
+forward/backward, optimizer-state residency, padding, and dtype/device
+conversion. CPU CI cannot validate CUDA transfers or memory/throughput.
