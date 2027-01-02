@@ -218,3 +218,20 @@ Focused tests in `tests/test_experimental_native_compression_training.py` cover 
 The first training-step CI attempt (run `53126490465`) executed 46 tests: 45 passed and the compressor-gradient assertion failed. Inspection showed the bottleneck call had accidentally been placed inside the teacher's `torch.no_grad()` scope. That froze the compressor as well as the teacher, contradicting the intended optimization boundary. The helper now detaches teacher context states inside the no-gradient scope, restores the teacher's per-module training flags, and invokes the compressor outside `no_grad`. The training-step test explicitly checks that student and compressor gradients exist while teacher gradients remain absent.
 
 The PR path filters were also corrected to include the new training helper and its test for both push and pull-request events. The fix is committed, but no post-fix CI run has yet been returned; gradient routing therefore remains unverified until that run completes.
+
+
+
+### Exact-byte quantized memory serialization prototype (2027-01-02; CI pending)
+
+Added `adgi/experimental_memory_serialization.py` as a research-only storage path:
+
+- Per memory slot, quantizes float32 values symmetrically to signed int8 using one float32 scale.
+- Serializes a versioned header, all per-slot float32 scales, and the int8 payload.
+- Deserialization validates magic/version, dimensions, exact blob length, and finite positive scales.
+- The reported storage size is `len(serialized_blob)`, so header and scale overhead are included rather than inferred from slot count.
+- The format currently targets uncompressed int8 memory with per-slot scales. It does not include entropy coding, GPU transfer costs, checkpoint container overhead, or end-to-end latency.
+
+The format's current byte count is:
+`17-byte header + 4 * batch * slots scale bytes + batch * slots * d_model int8 payload bytes`.
+
+Focused tests check exact length, roundtrip identity of quantized values/scales, bounded quantization error, zero-valued slots, and corrupted/non-finite input rejection. This is a storage-accounting primitive only; it is not evidence that compressed memory retains enough information for language tasks. Next step is to connect this serialized representation to the memory-prefix evaluation and compare quality at equal serialized-byte budgets.
