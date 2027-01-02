@@ -151,6 +151,9 @@ def autotune_native_cpu_paged_swiglu(
         repeats=repeats,
         reserve_fraction=reserve_fraction,
         minimum_free_bytes=minimum_free_bytes,
+        # Every candidate runs the same full logical FFN workload; only the
+        # hidden paging chunk size changes. Do not reward larger chunks twice.
+        work_windows_per_trial=logical_windows,
     )
     selected_chunk_size = min(
         max_hidden, plan.selected_parallel_windows * base_window_size
