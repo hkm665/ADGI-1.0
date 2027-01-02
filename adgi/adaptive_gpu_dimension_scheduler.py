@@ -150,7 +150,8 @@ def autotune_dimension_windows(
             error = "CUDA out of memory"
             torch.cuda.empty_cache()
         median = statistics.median(durations) if durations else float("inf")
-        rate = (measured_work / median) if feasible and median > 0 else 0.0
+        work = width if work_windows_per_trial is None else work_windows_per_trial
+        rate = (work / median) if feasible and median > 0 else 0.0
         measurements.append(CandidateMeasurement(
             parallel_windows=width,
             median_seconds=median,
