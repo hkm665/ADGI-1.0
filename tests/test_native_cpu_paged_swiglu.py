@@ -45,7 +45,7 @@ class NativeCPUPagedSwiGLUTests(unittest.TestCase):
         replace_native_swiglu_with_cpu_paged(model, hidden_chunk_size=4)
         optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
         tokens = torch.randint(0, model.config.vocab_size, (2, 6))
-        output = model(input_ids=tokens)
+        output = model(input_ids=tokens, labels=tokens)
         loss = output["loss"]
         loss.backward()
         optimizer.step()
