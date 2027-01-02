@@ -16,6 +16,7 @@ from adgi.native_training import (
 from adgi.native_cpu_paged_swiglu import (
     CPUPagedDynamicCapacitySwiGLU,
     replace_native_swiglu_with_cpu_paged,
+    autotune_native_cpu_paged_swiglu,
 )
 
 
@@ -112,6 +113,35 @@ class NativeCPUPagedSwiGLUTests(unittest.TestCase):
                     self.assertEqual(
                         restored_optimizer.state[parameter]["exp_avg"].device.type, "cpu"
                     )
+
+    def test_runtime_scheduler_selects_and_applies_paged_window(self):
+        model = self._model()
+        replace_native_swiglu_with_cpu_paged(model, hidden_chunk_size=2)
+        observed = []
+
+        def trial(candidate_model, chunk_size):
+            observed.append(chunk_size)
+            self.assertTrue(all(
+                layer.feed_forward.hidden_chunk_size == chunk_size
+                for layer in candidate_model.layers
+            ))
+
+        result = autotune_native_cpu_paged_swiglu(
+            model,
+            trial,
+            base_window_size=2,
+            candidates=(1, 2, 3),
+            device="cpu",
+            warmup=0,
+            repeats=1,
+            minimum_free_bytes=0,
+        )
+        self.assertEqual(sorted(set(observed)), [2, 4, 6])
+        self.assertIn(result["selected_hidden_chunk_size"], (2, 4, 6))
+        self.assertTrue(all(
+            layer.feed_forward.hidden_chunk_size == result["selected_hidden_chunk_size"]
+            for layer in model.layers
+        ))
 
     def test_padding_is_supported(self):
         model = self._model()
