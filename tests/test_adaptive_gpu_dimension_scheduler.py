@@ -32,6 +32,23 @@ class AdaptiveDimensionSchedulerTests(unittest.TestCase):
         ])
         self.assertEqual(set(calls), {1, 2, 4, 8})
 
+    def test_fixed_workload_throughput_does_not_reward_larger_chunk_twice(self):
+        durations = {1: 0.010, 2: 0.012, 4: 0.030, 8: 0.080}
+        def trial(width):
+            import time
+            time.sleep(durations[width])
+        plan = autotune_dimension_windows(
+            8, trial, candidates=(1, 2, 4, 8), device="cpu",
+            warmup=0, repeats=1, work_windows_per_trial=8,
+        )
+        # All candidates execute the same 8-window logical workload, so the
+        # fastest complete trial wins; candidate width is not extra work.
+        self.assertEqual(plan.selected_parallel_windows, 1)
+        self.assertAlmostEqual(
+            plan.measurements[0].windows_per_second,
+            8 / plan.measurements[0].median_seconds,
+        )
+
     def test_non_divisible_logical_width_uses_short_final_chunk(self):
         plan = autotune_dimension_windows(
             10, lambda width: None, candidates=(3,), device="cpu",
