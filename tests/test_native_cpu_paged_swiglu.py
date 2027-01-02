@@ -148,8 +148,15 @@ class NativeCPUPagedSwiGLUTests(unittest.TestCase):
         replace_native_swiglu_with_cpu_paged(model, hidden_chunk_size=4)
         tokens = torch.randint(0, model.config.vocab_size, (2, 5))
         mask = torch.tensor([[1, 1, 1, 0, 0], [1, 1, 1, 1, 1]], dtype=torch.long)
+        captured = []
+        handle = model.layers[0].feed_forward.register_forward_hook(
+            lambda module, inputs, result: captured.append(result.detach())
+        )
         output = model(input_ids=tokens, attention_mask=mask)
+        handle.remove()
         self.assertTrue(torch.isfinite(output["logits"]).all().item())
+        self.assertEqual(len(captured), 1)
+        self.assertTrue(torch.equal(captured[0][0, 3:], torch.zeros_like(captured[0][0, 3:])))
 
 
 if __name__ == "__main__":
