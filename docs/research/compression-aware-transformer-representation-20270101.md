@@ -211,3 +211,10 @@ An opt-in helper now exists at `adgi/experimental_native_compression_training.py
 The teacher's individual train/eval flags are restored after the no-gradient pass. The helper explicitly rejects shared teacher/student instances and invalid split boundaries. The teacher hidden states are detached before compression; gradients are intended to update the compressor and student only. The caller remains responsible for choosing document-safe splits, preparing shifted targets, and applying optimizer steps/checkpointing.
 
 Focused tests in `tests/test_experimental_native_compression_training.py` cover finite losses, gradient routing, teacher mode restoration, and the key leakage invariant: changing continuation codes after the split must not change the compressed memory. Research CI run 49 is pending. This is one training-step helper, not a full trainer, not a trained experiment, and not evidence of improved language quality or compression efficiency.
+
+
+### Training-step gradient-routing correction (2027-01-02; rerun pending)
+
+The first training-step CI attempt (run `53126490465`) executed 46 tests: 45 passed and the compressor-gradient assertion failed. Inspection showed the bottleneck call had accidentally been placed inside the teacher's `torch.no_grad()` scope. That froze the compressor as well as the teacher, contradicting the intended optimization boundary. The helper now detaches teacher context states inside the no-gradient scope, restores the teacher's per-module training flags, and invokes the compressor outside `no_grad`. The training-step test explicitly checks that student and compressor gradients exist while teacher gradients remain absent.
+
+The PR path filters were also corrected to include the new training helper and its test for both push and pull-request events. The fix is committed, but no post-fix CI run has yet been returned; gradient routing therefore remains unverified until that run completes.
