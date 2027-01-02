@@ -235,3 +235,6 @@ The format's current byte count is:
 `17-byte header + 4 * batch * slots scale bytes + batch * slots * d_model int8 payload bytes`.
 
 Focused tests check exact length, roundtrip identity of quantized values/scales, bounded quantization error, zero-valued slots, and corrupted/non-finite input rejection. This is a storage-accounting primitive only; it is not evidence that compressed memory retains enough information for language tasks. Next step is to connect this serialized representation to the memory-prefix evaluation and compare quality at equal serialized-byte budgets.
+
+
+A follow-up integration test now round-trips quantized memory through the versioned byte format, then supplies the decoded float memory to the native ADGI Transformer memory-prefix path. It checks exact serialized length, deterministic decode, finite model states, and equality of repeated inference from the same decoded memory. This verifies the serialization-to-model interface, not retention quality or a quality/bytes trade-off. The integration test is included in the native memory-prefix test module and is pending CI.
