@@ -42,6 +42,7 @@ on:
       - "scripts/benchmark_expandable_sparse_ffn.py"
       - "scripts/benchmark_compact_router_vjp.py"
       - "scripts/benchmark_compact_router_vjp_memory.py"
+      - "scripts/benchmark_prefix_capacity_hidden_windows.py"
       - ".github/workflows/expandable-representation-prototype.yml"
   pull_request:
     paths:
@@ -130,4 +131,6 @@ jobs:
             PYTHONPATH=. python scripts/benchmark_expandable_sparse_ffn.py --active-blocks "$active_blocks" --min-run-time 0.05
           done
       - name: Benchmark three-level prefix-capacity hidden windows on CPU
-        run: PYTHONPATH=. python scripts/benchmark_prefix_capacity_hidden_windows.py --device cpu --batch 2 --sequence 32 --width 128 --ffn-width 256 --warmup 1 --iterations 2
+        run: PYTHONPATH=. python scripts/benchmark_prefix_capacity_hidden_windows.py --device cpu --batch 2 --sequence 32 --width 128 --ffn-width 256 --chunk-sizes 16 32 64 128 256 --warmup 1 --iterations 2
+      - name: Scale three-level prefix-capacity hidden windows on CPU
+        run: PYTHONPATH=. python scripts/benchmark_prefix_capacity_hidden_windows.py --device cpu --batch 2 --sequence 16 --width 256 --ffn-width 1024 --chunk-sizes 32 64 128 256 512 1024 --warmup 1 --iterations 2
