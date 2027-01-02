@@ -52,8 +52,17 @@ if torch is not None:
             nn.init.zeros_(self.router.bias)
 
         def _apply(self, fn, recurse=True):
-            # Keep master matrices and their gradients on CPU across model.to().
+            # Apply requested dtype conversions without moving large master
+            # matrices to the accelerator as model.to(device) traverses modules.
             self.router._apply(fn, recurse=recurse)
+            for parameter in (self.gate_weight, self.up_weight, self.down_weight):
+                probe = fn(torch.empty(0, device='cpu', dtype=parameter.dtype))
+                if not isinstance(probe, torch.Tensor):
+                    raise TypeError('module conversion function must return a tensor')
+                if parameter.dtype != probe.dtype:
+                    parameter.data = parameter.data.to(dtype=probe.dtype, device='cpu')
+                    if parameter.grad is not None:
+                        parameter.grad.data = parameter.grad.data.to(dtype=probe.dtype, device='cpu')
             return self
 
         def forward(self, x, attention_mask=None):
