@@ -39,6 +39,7 @@ if torch is not None:
                 raise ValueError("source down projection shape mismatch")
             if isinstance(hidden_chunk_size, bool) or not isinstance(hidden_chunk_size, int) or hidden_chunk_size <= 0:
                 raise ValueError("hidden_chunk_size must be a positive integer")
+            self.supports_attention_mask = True
             self.d_model = width
             self.d_ff = hidden
             self.hidden_chunk_size = hidden_chunk_size
