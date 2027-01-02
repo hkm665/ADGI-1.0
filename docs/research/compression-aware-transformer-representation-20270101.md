@@ -248,3 +248,18 @@ All three update modes in a run share the same slots, width, and storage format.
 
 
 The research CI now runs a paired pilot on the GitHub-hosted runner: 50 training steps, 6 recurrent updates, 2 memory slots, batch size 32, and seeds 1729/2718/31415, separately for fp32 and int8. Both reports are saved as a workflow artifact. The smoke test is still separate. This pilot is intended to reveal whether quantization changes synthetic delayed-retrieval behavior at a measured byte cost; it is not a full statistical benchmark or language-model evaluation. Results must be inspected before any claim about retention or efficiency.
+
+
+#### First paired cloud pilot result (2027-01-02)
+
+GitHub Actions PR run `53244149578` completed successfully. The pilot ran 50 training steps, 6 recurrent updates, 2 slots, batch size 32, and three matched seeds (1729, 2718, 31415) for each of the three update modes under fp32 and int8 storage. All 51 focused tests passed; the diagnostic smoke test and paired pilot completed; the two JSON reports were uploaded as artifact `18442874468` (ZIP SHA-256 `922b4de7854b38a737f07e1ea549d5fa1ef9ef52b8df8c22d82427cc62559c34`). The 18 per-seed result rows were also saved to `experiments/adgi_model_output/memory_retention_byte_budget_pilot_20270102.json`.
+
+| Update mode | fp32 mean held-out MSE | int8 mean held-out MSE | fp32 mean cosine | int8 mean cosine |
+|---|---:|---:|---:|---:|
+| static | 1.00607 | 1.00610 | 0.04002 | 0.03981 |
+| memory_conditioned | 0.99876 | 0.99882 | 0.09001 | 0.08961 |
+| memory_gated | 0.99542 | 0.99550 | 0.11145 | 0.11096 |
+
+For this batch/shape, fp32 stores 256 payload bytes per example; int8 uses 18,449 bytes for the full batch, or 72.07 amortized bytes per example including header and scales: 3.552x lower storage. Mean paired int8-minus-fp32 MSE deltas were +0.000036 (static), +0.000054 (memory-conditioned), and +0.000081 (memory-gated); mean cosine deltas were -0.000212, -0.000401, and -0.000484 respectively.
+
+Interpretation: in this small synthetic pilot, int8 caused only small average changes in delayed key/value retrieval while reducing the serialized memory payload by about 3.55x. This is not a universal compression ratio (the header is amortized over a batch), not proof of no quality loss, and not language-model evidence. Three seeds and 50 steps are insufficient for a firm conclusion. The current diagnostic still lacks full-history, fixed-window, and random-retention baselines, plus latency/throughput and GPU memory measurements.
