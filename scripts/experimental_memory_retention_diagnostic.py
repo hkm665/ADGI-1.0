@@ -18,6 +18,7 @@ import torch.nn.functional as F
 
 from adgi.experimental_context_bottleneck import LearnedContextBottleneck
 from adgi.experimental_memory_serialization import (
+    deserialize_quantized_memory,
     fake_quantize_memory_states,
     quantize_memory_states,
     serialize_quantized_memory,
@@ -97,10 +98,11 @@ def run_mode(mode: str, seed: int, steps: int, updates: int, slots: int,
                 memory, facts[:, index:index + 1], query_mode=mode
             )
             if storage_format == "int8":
+                unquantized_memory = memory
                 memory, quantized, scales = fake_quantize_memory_states(memory)
                 reconstructed = quantized.to(torch.float32) * scales
                 final_quantization_error = float(
-                    (memory.detach().to(torch.float32) - reconstructed).abs().max()
+                    (unquantized_memory.detach().to(torch.float32) - reconstructed).abs().max()
                 )
         prediction = reader(memory, query)
         loss = F.mse_loss(prediction, target)
@@ -121,15 +123,18 @@ def run_mode(mode: str, seed: int, steps: int, updates: int, slots: int,
                 memory, facts[:, index:index + 1], query_mode=mode
             )
             if storage_format == "int8":
+                unquantized_memory = memory
                 memory, quantized, scales = fake_quantize_memory_states(memory)
                 final_quantization_error = float(
-                    (memory.to(torch.float32) - quantized.to(torch.float32) * scales).abs().max()
+                    (unquantized_memory.to(torch.float32) - quantized.to(torch.float32) * scales).abs().max()
                 )
         if storage_format == "int8":
             quantized, scales = quantize_memory_states(memory)
             blob = serialize_quantized_memory(quantized, scales)
             serialized_bytes = len(blob)
-            memory = quantized.to(torch.float32) * scales
+            memory, _, _ = deserialize_quantized_memory(
+                blob, device=device, dtype=memory.dtype
+            )
         else:
             serialized_bytes = memory.numel() * memory.element_size()
         prediction = reader(memory, query)
