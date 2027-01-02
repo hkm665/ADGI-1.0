@@ -1,0 +1,78 @@
+name: ADGI corpus scale benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_residual:
+        description: Run residual-aware sharding scale suite
+        type: boolean
+        default: true
+      run_group_aware:
+        description: Run group-aware shard scale suite
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  residual-scale:
+    if: ${{ inputs.run_residual }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PyTorch and test dependencies
+        run: python -m pip install --upgrade pip && python -m pip install pytest && python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+      - name: Run residual split comparison benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_split.py --output "$RUNNER_TEMP/adgi-residual-split-comparison.json"
+      - name: Run integrated residual sharding scales
+        run: |
+          python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 10000 --output-dir "$RUNNER_TEMP/adgi-residual-10k"
+          python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 50000 --output-dir "$RUNNER_TEMP/adgi-residual-50k"
+          python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 100000 --output-dir "$RUNNER_TEMP/adgi-residual-100k"
+          python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 100000 --giant-component-fraction 0.05 --output-dir "$RUNNER_TEMP/adgi-residual-100k-giant"
+          python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 100000 --giant-component-fraction 0.05 --disable-resource-sampler --output-dir "$RUNNER_TEMP/adgi-residual-100k-giant-no-sampler"
+          python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 1000 --giant-component-fraction 1.0 --expect-fail-closed --output-dir "$RUNNER_TEMP/adgi-residual-one-giant"
+      - name: Upload residual scale reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-residual-scale-reports
+          path: |
+            ${{ runner.temp }}/adgi-residual-split-comparison.json
+            ${{ runner.temp }}/adgi-residual-*/residual_benchmark_report.json
+          if-no-files-found: warn
+
+  group-aware-scale:
+    if: ${{ inputs.run_group_aware }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PyTorch and test dependencies
+        run: python -m pip install --upgrade pip && python -m pip install pytest && python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+      - name: Run group-aware shard scale suite
+        run: |
+          python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 10000 --output-dir "$RUNNER_TEMP/adgi-v5-10k"
+          python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 50000 --output-dir "$RUNNER_TEMP/adgi-v5-50k"
+          python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 100000 --output-dir "$RUNNER_TEMP/adgi-v5-100k"
+          python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 100000 --giant-component-fraction 0.05 --output-dir "$RUNNER_TEMP/adgi-v5-100k-giant"
+          python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 1000 --giant-component-fraction 1.0 --expect-fail-closed --output-dir "$RUNNER_TEMP/adgi-v5-one-giant"
+      - name: Upload group-aware scale reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-group-aware-scale-reports
+          path: ${{ runner.temp }}/adgi-v5-*/benchmark_report.json
+          if-no-files-found: warn

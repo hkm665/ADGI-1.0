@@ -1,0 +1,69 @@
+name: ADGI context bottleneck research tests
+
+on:
+  push:
+    paths:
+      - "adgi/experimental_context_bottleneck.py"
+      - "adgi/experimental_compression_objective.py"
+      - "adgi/experimental_native_code_distillation.py"
+      - "adgi/experimental_native_compression_training.py"
+      - "adgi/experimental_memory_serialization.py"
+      - "tests/test_experimental_context_bottleneck.py"
+      - "tests/test_experimental_compression_objective.py"
+      - "tests/test_experimental_native_code_distillation.py"
+      - "tests/test_experimental_native_compression_training.py"
+      - "tests/test_experimental_memory_serialization.py"
+      - "tests/test_experimental_native_memory_prefix.py"
+      - "scripts/experimental_memory_retention_diagnostic.py"
+      - ".github/workflows/adgi-context-bottleneck-tests.yml"
+  pull_request:
+    paths:
+      - "adgi/experimental_context_bottleneck.py"
+      - "adgi/experimental_compression_objective.py"
+      - "adgi/experimental_native_code_distillation.py"
+      - "adgi/experimental_native_compression_training.py"
+      - "adgi/experimental_memory_serialization.py"
+      - "tests/test_experimental_context_bottleneck.py"
+      - "tests/test_experimental_compression_objective.py"
+      - "tests/test_experimental_native_code_distillation.py"
+      - "tests/test_experimental_native_compression_training.py"
+      - "tests/test_experimental_memory_serialization.py"
+      - "tests/test_experimental_native_memory_prefix.py"
+      - "scripts/experimental_memory_retention_diagnostic.py"
+      - ".github/workflows/adgi-context-bottleneck-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  context-bottleneck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+      - name: Run context bottleneck and compression objective tests
+        run: python -m unittest discover -s tests -p "test_experimental_*py" -v
+      - name: Smoke-test synthetic memory retention diagnostic
+        run: python scripts/experimental_memory_retention_diagnostic.py --steps 2 --updates 3 --slots 2 --batch-size 4 --seeds 1729
+      - name: Run paired synthetic memory byte-budget pilot
+        run: |
+          mkdir -p "$RUNNER_TEMP/adgi-memory-retention"
+          python scripts/experimental_memory_retention_diagnostic.py --steps 50 --updates 6 --slots 2 --batch-size 32 --seeds 1729 2718 31415 --storage-format fp32 --output "$RUNNER_TEMP/adgi-memory-retention/fp32.json"
+          python scripts/experimental_memory_retention_diagnostic.py --steps 50 --updates 6 --slots 2 --batch-size 32 --seeds 1729 2718 31415 --storage-format int8 --output "$RUNNER_TEMP/adgi-memory-retention/int8.json"
+      - name: Upload synthetic memory byte-budget reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-synthetic-memory-byte-budget
+          path: ${{ runner.temp }}/adgi-memory-retention/*.json
+          if-no-files-found: warn
