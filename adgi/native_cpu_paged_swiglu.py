@@ -16,6 +16,7 @@ except ImportError as exc:  # pragma: no cover
 
 from .cpu_paged_dynamic_capacity_ffn import cpu_paged_dynamic_capacity_swiglu_residual
 from .experimental_capacity_router import route_capacity_levels
+from .adaptive_gpu_dimension_scheduler import autotune_dimension_windows
 
 
 if torch is not None:
@@ -93,6 +94,72 @@ if torch is not None:
             )
 
 
+
+def autotune_native_cpu_paged_swiglu(
+    model,
+    run_trial,
+    *,
+    base_window_size: int = 32,
+    candidates=None,
+    device="cuda",
+    warmup: int = 1,
+    repeats: int = 3,
+    reserve_fraction: float = 0.15,
+    minimum_free_bytes: int = 256 * 1024 * 1024,
+):
+    """Tune paged FFN hidden chunk width using a caller-supplied training trial.
+
+    run_trial(model, chunk_size) must execute an equivalent representative
+    forward/backward/update workload and restore model, optimizer, gradients,
+    and RNG state between calls. This function never steps an optimizer itself.
+    Candidate values are multiples of base_window_size; the final selected
+    width is applied to every CPU-paged SwiGLU adapter in the model.
+    """
+    if isinstance(base_window_size, bool) or not isinstance(base_window_size, int) or base_window_size <= 0:
+        raise ValueError("base_window_size must be a positive integer")
+    adapters = [
+        layer.feed_forward
+        for layer in getattr(model, "layers", ())
+        if isinstance(getattr(layer, "feed_forward", None), CPUPagedDynamicCapacitySwiGLU)
+    ]
+    if not adapters:
+        raise ValueError("model has no CPU-paged SwiGLU adapters")
+    max_hidden = max(module.d_ff for module in adapters)
+    logical_windows = (max_hidden + base_window_size - 1) // base_window_size
+    candidate_windows = candidates
+    if candidate_windows is None:
+        candidate_windows = tuple(sorted({1, 2, 4, 8, logical_windows}))
+    candidate_windows = tuple(
+        sorted({int(value) for value in candidate_windows if 0 < int(value) <= logical_windows})
+    )
+    if not candidate_windows:
+        raise ValueError("candidates must contain a valid positive window count")
+
+    def trial(parallel_windows):
+        chunk_size = min(max_hidden, parallel_windows * base_window_size)
+        for module in adapters:
+            module.hidden_chunk_size = chunk_size
+        run_trial(model, chunk_size)
+
+    plan = autotune_dimension_windows(
+        logical_windows,
+        trial,
+        candidates=candidate_windows,
+        device=device,
+        warmup=warmup,
+        repeats=repeats,
+        reserve_fraction=reserve_fraction,
+        minimum_free_bytes=minimum_free_bytes,
+    )
+    selected_chunk_size = min(
+        max_hidden, plan.selected_parallel_windows * base_window_size
+    )
+    for module in adapters:
+        module.hidden_chunk_size = selected_chunk_size
+    return {"plan": plan, "selected_hidden_chunk_size": selected_chunk_size}
+
+
+
 def replace_native_swiglu_with_cpu_paged(model, *, hidden_chunk_size: int = 128):
     """Explicitly replace dense SwiGLU modules in a Native model.
 
@@ -128,4 +195,5 @@ def replace_native_swiglu_with_cpu_paged(model, *, hidden_chunk_size: int = 128)
 __all__ = [
     "CPUPagedDynamicCapacitySwiGLU",
     "replace_native_swiglu_with_cpu_paged",
+    "autotune_native_cpu_paged_swiglu",
 ]
