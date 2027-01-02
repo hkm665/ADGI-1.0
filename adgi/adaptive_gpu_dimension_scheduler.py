@@ -69,11 +69,14 @@ def autotune_dimension_windows(
     repeats: int = 5,
     reserve_fraction: float = 0.15,
     minimum_free_bytes: int = 256 * 1024 * 1024,
+    work_windows_per_trial: Optional[int] = None,
 ) -> DimensionExecutionPlan:
     """Profile candidate parallel widths and select max measured throughput.
 
-    run_trial(k) must execute the same representative forward/backward/update
-    workload for k windows. It must restore all mutated state between trials.
+    run_trial(k) must execute a representative workload for candidate width k
+    and restore all mutated state between trials. By default, throughput counts
+    k windows per trial. Set work_windows_per_trial when every candidate runs
+    the same fixed-size logical workload (for example, one full model step).
     CUDA OOM marks a candidate infeasible; other exceptions are propagated.
     """
     if not isinstance(logical_windows, int) or logical_windows <= 0:
@@ -84,6 +87,13 @@ def autotune_dimension_windows(
         raise ValueError("reserve_fraction must be in [0, 1)")
     if candidates is None:
         candidates = tuple(sorted({1, 2, 4, 8, 16, 32, logical_windows}))
+    if work_windows_per_trial is not None and (
+        isinstance(work_windows_per_trial, bool)
+        or not isinstance(work_windows_per_trial, int)
+        or work_windows_per_trial <= 0
+    ):
+        raise ValueError("work_windows_per_trial must be a positive integer when supplied")
+    measured_work = logical_windows if work_windows_per_trial is None else work_windows_per_trial
     normalized = sorted({int(k) for k in candidates if 0 < int(k) <= logical_windows})
     if not normalized:
         raise ValueError("at least one candidate in [1, logical_windows] is required")
@@ -141,7 +151,7 @@ def autotune_dimension_windows(
             error = "CUDA out of memory"
             torch.cuda.empty_cache()
         median = statistics.median(durations) if durations else float("inf")
-        rate = (width / median) if feasible and median > 0 else 0.0
+        rate = (measured_work / median) if feasible and median > 0 else 0.0
         measurements.append(CandidateMeasurement(
             parallel_windows=width,
             median_seconds=median,
